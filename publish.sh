@@ -72,7 +72,8 @@ mkdir -p "$app/Contents/Resources"
 ./office.sh mac "$app/Contents/Resources"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
-codesign -dv "$app/Contents/Resources/LibreOffice.app" 2>&1 | grep -q TeamIdentifier=7P5S3ZLCN7
+signature=$(codesign -dv "$app/Contents/Resources/LibreOffice.app" 2>&1)
+[[ $signature == *TeamIdentifier=7P5S3ZLCN7* ]] || { echo "LibreOffice 的官方簽章不見了"; exit 1; }
 rm -f "release/${name}_osx-arm64.zip"
 ditto -c -k --keepParent "$app" "release/${name}_osx-arm64.zip"
 

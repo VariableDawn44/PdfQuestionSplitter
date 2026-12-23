@@ -36,6 +36,13 @@ if [ "$platform" = mac ]; then
   exit
 fi
 
+# 解開安裝檔很慢，整理好的結果留著，腳本沒有修改時直接使用
+ready=$cache/win-$(cksum < "$0" | cut -d' ' -f1)
+if [ -d "$ready" ]; then
+  cp -R "$ready/." "$dest"
+  exit
+fi
+
 name=LibreOffice_${version}_Win_x86-64.msi
 download "win/x86_64/$name" ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db
 if command -v msiextract >/dev/null; then
@@ -65,3 +72,5 @@ for f in program/{soffice.exe,soffice.bin,vcruntime140.dll,vcruntime140_1.dll,ms
          share/registry/{main,Langpack-en-US}.xcd LICENSE.html NOTICE; do
   [ -s "$f" ] || { echo "內附的 LibreOffice 缺少 $f" >&2; exit 1; }
 done
+cp -R . "$ready.part"
+mv "$ready.part" "$ready"
