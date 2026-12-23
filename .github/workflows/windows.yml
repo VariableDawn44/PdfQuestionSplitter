@@ -72,24 +72,29 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./tests/windows-preview.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-preview
 
-      - name: 命令列測試（Word，沒有安裝轉檔程式）
-        if: ${{ !cancelled() }}
+      - name: 命令列測試（Word，缺少內附的 LibreOffice）
+        if: ${{ !cancelled() && matrix.source == 'build' }}
         run: |
           app/PdfQuestionSplitter.exe --out result/word-none tests/202_word.docx | Out-Null
           # 經過管線的中文會變成亂碼，所以看紀錄檔
           $log = Get-Content result/word-none/轉換紀錄.txt -Raw -Encoding utf8
           Write-Host $log
-          if ($LASTEXITCODE -ne 1 -or "$log" -notlike '*需要安裝 Microsoft Word 或 LibreOffice*') { throw '沒有提示要安裝轉檔程式' }
+          if ($LASTEXITCODE -ne 1 -or "$log" -notlike '*請重新解壓縮完整的程式*') { throw '沒有提示缺少 LibreOffice' }
           exit 0
 
-      - name: 安裝 LibreOffice
-        if: ${{ !cancelled() }}
+      # 發布的壓縮檔已經內附；從原始碼建置時用相同的腳本放進去
+      - name: 內附 LibreOffice
+        if: ${{ !cancelled() && matrix.source == 'build' }}
+        shell: bash
         timeout-minutes: 15
-        run: choco install libreoffice-fresh -y --no-progress
+        run: ./office.sh win app/LibreOffice
 
-      - name: 命令列測試（Word，LibreOffice）
+      - name: 命令列測試（Word，內附的 LibreOffice）
         if: ${{ !cancelled() }}
-        run: ./tests/windows-cli.ps1 -App app/PdfQuestionSplitter.exe -Out result/cli-word -Pdf 202_word.docx
+        run: |
+          if (Test-Path 'C:/Program Files/LibreOffice') { throw '測試環境已經有 LibreOffice，無法確認使用的是內附版本' }
+          ./tests/windows-cli.ps1 -App app/PdfQuestionSplitter.exe -Out result/cli-word -Pdf 202_word.docx
+          Get-ChildItem app/LibreOffice -Recurse -File | ForEach-Object { "$([IO.Path]::GetRelativePath('app/LibreOffice', $_.FullName)) $($_.Length)" } | Out-File result/office-files.txt
 
       - name: 安裝中文(繁體，台灣) OCR
         if: ${{ !cancelled() }}

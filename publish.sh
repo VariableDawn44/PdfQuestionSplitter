@@ -1,5 +1,5 @@
 #!/bin/bash
-# 產生 GitHub Release 用的壓縮檔（在 macOS 上執行）：
+# 產生 GitHub Release 用的壓縮檔（在 macOS 上執行，需要 msitools）：
 #   release/PdfQuestionSplitter_v版本_win-x64.zip
 #   release/PdfQuestionSplitter_v版本_osx-arm64.zip（.app）
 set -euo pipefail
@@ -15,10 +15,12 @@ name="PdfQuestionSplitter_v$version"
 dotnet publish "$project" -c Release -f net10.0-windows10.0.19041.0 -r win-x64 --self-contained \
   -p:DebugType=none -o "$work/$name"
 rm -f "$work/$name"/*.pdb   # 原生函式庫的除錯符號，執行時用不到
+./office.sh win "$work/$name/LibreOffice"
 rm -f "release/${name}_win-x64.zip"
 (cd "$work" && zip -qry - "$name") > "release/${name}_win-x64.zip"
 
 # 確認實際附帶的每個套件與版本都列在 licenses/README.txt，避免更新套件後漏改授權文件
+grep -q "^LibreOffice .* $(sed -n 's/^version=//p' office.sh) " licenses/README.txt || { echo "licenses/README.txt 的 LibreOffice 版本不符"; exit 1; }
 check_licenses() {
   local dir=$1 missing=0 id ver
   for f in LICENSE.txt PRIVACY.txt licenses/README.txt; do
@@ -65,6 +67,12 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 codesign --force --deep --sign - "$app"
+# LibreOffice 在簽署之後才放進來，外層再簽一次（不用 --deep），才不會蓋掉它的官方簽章
+mkdir -p "$app/Contents/Resources"
+./office.sh mac "$app/Contents/Resources"
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+codesign -dv "$app/Contents/Resources/LibreOffice.app" 2>&1 | grep -q TeamIdentifier=7P5S3ZLCN7
 rm -f "release/${name}_osx-arm64.zip"
 ditto -c -k --keepParent "$app" "release/${name}_osx-arm64.zip"
 

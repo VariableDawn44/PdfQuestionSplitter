@@ -8,7 +8,7 @@
 
 - Windows 10 (2004 以上) / 11 x64，處理掃描檔時需安裝「中文(繁體，台灣)」語言（用於 Windows 內建 OCR 辨識題目標題）
 - 或 Apple Silicon 的 Mac，macOS 14 以上（使用 macOS 內建 OCR，不需另外安裝）
-- 轉換 Word 檔（`.docx`、`.doc`）時，Windows 需安裝 Microsoft Word 或 [LibreOffice](https://www.libreoffice.org/)，macOS 需安裝 LibreOffice；只轉換 PDF 則不需要
+- 轉換 Word 檔（`.docx`、`.doc`）不需要另外安裝軟體，程式已內附 [LibreOffice](https://www.libreoffice.org/)；Windows 有安裝 Microsoft Word 時會優先使用
 
 從 [Releases](https://github.com/VariableDawn44/PdfQuestionSplitter/releases) 下載的版本已包含 .NET，不需另外安裝。
 
@@ -63,7 +63,7 @@ dotnet run --project PdfQuestionSplitter -f net10.0-windows10.0.19041.0
 dotnet run --project PdfQuestionSplitter -f net10.0
 ```
 
-`./publish.sh`（在 macOS 上執行）會在 `release/` 產生兩個平台的壓縮檔。
+`./publish.sh`（在 macOS 上執行，需要 `brew install msitools`）會下載官方的 LibreOffice，並在 `release/` 產生兩個平台的壓縮檔。從原始碼直接執行時沒有內附 LibreOffice，會使用電腦上安裝的版本。
 
 ## 命令列批次模式
 
@@ -84,7 +84,7 @@ PdfQuestionSplitter.exe --out 輸出資料夾 [--dpi 150] [--nosub] [--dump] 檔
 
 ## 運作方式
 
-1. Word 檔先用電腦上的 Microsoft Word 或 LibreOffice 轉成暫存的 PDF（原始檔不會修改，暫存檔用完就刪除）。
+1. Word 檔先用 Microsoft Word（Windows 有安裝時）或內附的 LibreOffice 轉成暫存的 PDF（原始檔不會修改，暫存檔用完就刪除）。
 2. PDFium（[PDFtoImage](https://github.com/sungaila/PDFtoImage)）將每頁轉成圖片。
 3. 先讀取 PDF 內建的文字，找出題目標題的位置；掃描檔或讀到的標題有缺漏時，改用作業系統內建的 OCR（Windows：`Windows.Media.Ocr`，macOS：Vision）。
 4. 從一題標題切到下一題標題，跨頁時上下拼接，並去除頁碼與空白邊。頁碼除了看文字，也會看位置：至少半數頁面的頁尾在相同的左右位置都有數字大小的內容，就當作頁碼。

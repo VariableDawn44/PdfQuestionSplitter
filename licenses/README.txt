@@ -20,6 +20,7 @@ PDFtoImage                                       5.2.1                MIT       
 Tmds.DBus.Protocol                               0.94.1               MIT                 Tmds.DBus-LICENSE.txt
 bblanchon.PDFium                                 147.0.7690           MIT (packaging)     pdfium-binaries-LICENSE.txt
 PDFium and the libraries it bundles              147.0.7690           Apache-2.0, BSD...  PDFium-LICENSES.txt
+LibreOffice                                      26.8.4               MPL-2.0, others (3) LibreOffice-MPL-2.0.txt
 
 (1) Windows 版的 coreclr.dll 與 Microsoft.DiaSymReader.Native.amd64.dll 依 .NET Library License 提供：
     On Windows, these two files are provided under the .NET Library License:
@@ -29,6 +30,17 @@ PDFium and the libraries it bundles              147.0.7690           Apache-2.0
 (2) Microsoft.Windows.SDK.NET.dll 依 Windows SDK License 提供；WinRT.Runtime.dll 來自 C#/WinRT（MIT）：
     Microsoft.Windows.SDK.NET.dll is provided under the Windows SDK License; WinRT.Runtime.dll is from C#/WinRT (MIT):
     https://learn.microsoft.com/legal/windows-sdk/license
+
+(3) LibreOffice 由 The Document Foundation 提供，以 MPL-2.0 為主，其他元件的授權見所附的 LICENSE.html 與 NOTICE
+    （Windows：LibreOffice 資料夾；macOS：App 內的 Contents/Resources/LibreOffice.app/Contents/Resources）。
+    macOS 版未經修改；Windows 版只移除轉檔用不到的檔案（語言、字典、說明、圖示、更新程式等），並附上安裝檔中的
+    Visual C++ 執行階段與字型，程式檔案沒有修改。原始碼可從下列網址取得：
+    LibreOffice is provided by The Document Foundation, mainly under MPL-2.0; see the included LICENSE.html and NOTICE
+    for its other components. The macOS copy is unmodified. The Windows copy only has unneeded files removed, plus the
+    Visual C++ runtime and fonts from its installer; no program file is modified. Source code:
+    https://download.documentfoundation.org/libreoffice/src/26.8.4/
+    本程式與 The Document Foundation 沒有關係，也未經其認可。
+    This app is not affiliated with or endorsed by The Document Foundation.
 
 使用 Windows 版即表示同意上述 Microsoft 條款適用於這些檔案。
 By using the Windows version you agree that these Microsoft terms apply to those files.

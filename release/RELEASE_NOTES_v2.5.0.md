@@ -7,12 +7,12 @@
 - Windows 10 (2004 以上) / 11 x64：`PdfQuestionSplitter_v2.5.0_win-x64.zip`
 - macOS 14 以上（Apple Silicon）：`PdfQuestionSplitter_v2.5.0_osx-arm64.zip`
 
-解壓縮後即可執行，不需另外安裝 .NET。
+解壓縮後即可執行，不需另外安裝 .NET 或 Word。因為內附 LibreOffice，下載檔案比之前的版本大。
 
 ## 新功能
 
 - **預覽與調整**：輸出前先查看每題的切割線，可以拖曳位置、修改題號與題目名稱、新增或刪除題目，或設定某一題不輸出
-- **直接加入 Word 檔**（`.docx`、`.doc`）：Windows 需安裝 Microsoft Word 或 [LibreOffice](https://www.libreoffice.org/)，macOS 需安裝 LibreOffice；只轉換 PDF 則不需要。原始檔不會修改
+- **直接加入 Word 檔**（`.docx`、`.doc`）：已內附 [LibreOffice](https://www.libreoffice.org/) 26.8.4，不需要另外安裝軟體，也不需要網路；Windows 有安裝 Microsoft Word 時會優先使用。原始檔不會修改
 - **取消轉換**：轉換中按「取消轉換」就會停止，已輸出的圖片會保留；轉換中關閉視窗時會先詢問
 
 ## 改善

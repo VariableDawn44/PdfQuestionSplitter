@@ -6,7 +6,7 @@ Imports System.Runtime.InteropServices
 Imports System.Threading
 
 ''' <summary>
-''' 把 Word 檔轉成暫存的 PDF。使用電腦上已安裝的 Microsoft Word（只有 Windows）或 LibreOffice；
+''' 把 Word 檔轉成暫存的 PDF。Windows 有安裝 Microsoft Word 時優先使用，否則用程式內附的 LibreOffice；
 ''' 原始檔案以唯讀方式開啟，不會修改。一批轉換共用一個物件，用完要 Dispose 才會刪除暫存檔。
 ''' </summary>
 Public Class WordConverter
@@ -51,9 +51,7 @@ Public Class WordConverter
         End If
         token.ThrowIfCancellationRequested()
         If office = "" Then
-            Throw New InvalidOperationException(If(OperatingSystem.IsWindows(),
-                "讀取 Word 檔需要安裝 Microsoft Word 或 LibreOffice（免費）；也可以先自行轉存成 PDF。",
-                "讀取 Word 檔需要安裝 LibreOffice（免費）；也可以先自行轉存成 PDF。"))
+            Throw New InvalidOperationException("找不到內附的 LibreOffice，無法轉換 Word 檔。請重新解壓縮完整的程式，或自行安裝 LibreOffice。")
         End If
         log?.Invoke("  正在用 LibreOffice 轉成 PDF…")
         Await ConvertWithLibreOfficeAsync(office, source, folder, token).ConfigureAwait(False)
@@ -116,7 +114,9 @@ Public Class WordConverter
             .UseShellExecute = False, .CreateNoWindow = True,
             .RedirectStandardOutput = True, .RedirectStandardError = True}
         ' 使用自己的設定資料夾，LibreOffice 已經開啟時也能轉換，也不會動到使用者的設定
-        Dim profile = New Uri(Path.Combine(_tempDir, "profile")).AbsoluteUri
+        Dim profileDir = Path.Combine(_tempDir, "profile")
+        WriteOfficeSettings(profileDir)
+        Dim profile = New Uri(profileDir).AbsoluteUri
         For Each a In {"-env:UserInstallation=" & profile, "--headless", "--norestore",
                        "--convert-to", "pdf", "--outdir", folder, source}
             info.ArgumentList.Add(a)
@@ -140,13 +140,39 @@ Public Class WordConverter
         End Using
     End Function
 
+    ''' <summary>不執行巨集、不檢查更新，也不載入文件連結的外部內容（例如網路圖片）</summary>
+    Private Shared Sub WriteOfficeSettings(profileDir As String)
+        Dim file = Path.Combine(profileDir, "user", "registrymodifications.xcu")
+        If IO.File.Exists(file) Then Return
+        Directory.CreateDirectory(Path.GetDirectoryName(file))
+        Const scripting = "/org.openoffice.Office.Common/Security/Scripting"
+        Dim items = {
+            (scripting, "MacroSecurityLevel", "3"),
+            (scripting, "DisableMacrosExecution", "true"),
+            (scripting, "BlockUntrustedRefererLinks", "true"),
+            ("/org.openoffice.Office.Jobs/Jobs/org.openoffice.Office.Jobs:Job['UpdateCheck']/Arguments", "AutoCheckEnabled", "false")}
+        Dim xml As New Text.StringBuilder()
+        xml.AppendLine("<?xml version=""1.0"" encoding=""UTF-8""?>")
+        xml.AppendLine("<oor:items xmlns:oor=""http://openoffice.org/2001/registry"" xmlns:xs=""http://www.w3.org/2001/XMLSchema"" xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance"">")
+        For Each item In items
+            xml.AppendLine($"<item oor:path=""{item.Item1}""><prop oor:name=""{item.Item2}"" oor:op=""fuse""><value>{item.Item3}</value></prop></item>")
+        Next
+        xml.AppendLine("</oor:items>")
+        IO.File.WriteAllText(file, xml.ToString())
+    End Sub
+
+    ''' <summary>先用程式內附的 LibreOffice；從原始碼執行等沒有內附的情況，才找電腦上安裝的</summary>
     Private Shared Function FindLibreOffice() As String
         Dim candidates As New List(Of String)
+        Dim appDir = AppContext.BaseDirectory
         If OperatingSystem.IsWindows() Then
+            candidates.Add(Path.Combine(appDir, "LibreOffice", "program", "soffice.exe"))
             For Each root In {Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86}
                 candidates.Add(Path.Combine(Environment.GetFolderPath(root), "LibreOffice", "program", "soffice.exe"))
             Next
         Else
+            ' 執行檔在 .app/Contents/MacOS，LibreOffice 在 .app/Contents/Resources
+            candidates.Add(Path.GetFullPath(Path.Combine(appDir, "..", "Resources", "LibreOffice.app", "Contents", "MacOS", "soffice")))
             Dim home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
             For Each root In {"/Applications", Path.Combine(home, "Applications")}
                 candidates.Add(Path.Combine(root, "LibreOffice.app/Contents/MacOS/soffice"))
