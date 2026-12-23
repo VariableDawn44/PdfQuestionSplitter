@@ -51,7 +51,7 @@ Public Class QuestionExtractor
     ' 配分：(17 分)
     Private Shared ReadOnly ScoreRegex As New Regex("[(（]\s*\d+\s*分.*$")
     ' 頁碼：1、- 1 -、第1頁、1/12、第1頁，共12頁
-    Private Shared ReadOnly PageNumberRegex As New Regex("^[-－—]?第?\d{1,3}頁?([,，]?共?[/／]?\d{1,3}頁?)?[-－—]?$")
+    Private Shared ReadOnly PageNumberRegex As New Regex("^[-－—]?第?\d{1,3}頁?([,，/／共]+\d{1,3}頁?)?[-－—]?$")
 
     ' 不能當檔名的字元（固定用 Windows 的規則，macOS 輸出的檔案才能拿到 Windows 使用）
     Private Shared ReadOnly InvalidNameChars As Char() =
@@ -173,20 +173,24 @@ Public Class QuestionExtractor
         pd.Lines = merged
     End Sub
 
-    ''' <summary>頁首、頁尾若只有頁碼就排除</summary>
-    Private Sub FindPageNumberArea(pd As PageData)
+    ''' <summary>
+    ''' 頁首、頁尾若只有頁碼就排除。只看整頁最上面和最下面的一行，而且必須在中間或右側，
+    ''' 以免把靠左的範例輸出（例如「11」）當成頁碼，切掉題目內容。
+    ''' </summary>
+    Private Shared Sub FindPageNumberArea(pd As PageData)
         pd.ContentTop = 0
         pd.ContentBottom = pd.Height
-        For Each ln In pd.Lines
-            Dim t = Normalize(ln.Text).Replace(" ", "")
-            If Not PageNumberRegex.IsMatch(t) Then Continue For
-            If ln.Top > pd.Height * 0.88 Then
-                pd.ContentBottom = Math.Min(pd.ContentBottom, ln.Top - 2)
-            ElseIf ln.Bottom < pd.Height * 0.08 Then
-                pd.ContentTop = Math.Max(pd.ContentTop, ln.Bottom + 2)
-            End If
-        Next
+        If pd.Lines.Count = 0 Then Return
+
+        Dim first = pd.Lines.OrderBy(Function(x) x.Top).First()
+        Dim last = pd.Lines.OrderBy(Function(x) x.Bottom).Last()
+        If last.Top > pd.Height * 0.88 AndAlso IsPageNumber(last, pd) Then pd.ContentBottom = last.Top - 2
+        If first.Bottom < pd.Height * 0.08 AndAlso IsPageNumber(first, pd) Then pd.ContentTop = first.Bottom + 2
     End Sub
+
+    Private Shared Function IsPageNumber(ln As OcrTextLine, pd As PageData) As Boolean
+        Return ln.Left > pd.Width * 0.35 AndAlso PageNumberRegex.IsMatch(Normalize(ln.Text).Replace(" ", ""))
+    End Function
 
     ' ---------------------------------------------------------------
     '  2. 找出題目標題
