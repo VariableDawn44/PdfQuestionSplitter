@@ -60,18 +60,29 @@ Public Class WordConverter
         Return pdf
     End Function
 
-    ' LibreOffice 會把任何內容當成純文字開啟，所以先檢查是不是 Word 檔
+    ' LibreOffice 認不出格式時會當成純文字開啟，輸出一堆亂碼，所以先檢查是不是完整的 Word 檔
     Private Shared Sub CheckFormat(wordPath As String)
-        Dim head(3) As Byte
+        Dim content As Byte()
         Using fs As New FileStream(wordPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
-            Dim length = fs.ReadAtLeast(head, 4, throwOnEndOfStream:=False)
+            content = New Byte(CInt(fs.Length) - 1) {}
+            fs.ReadExactly(content)
         End Using
-        Dim signature = Convert.ToHexString(head)
-        ' 依序是 .docx（ZIP）、.doc（OLE，有密碼的 .docx 也是）、存成 .doc 的 RTF
-        If signature <> "504B0304" AndAlso signature <> "D0CF11E0" AndAlso signature <> "7B5C7274" Then
-            Throw New InvalidDataException("無法開啟 Word 檔（檔案可能損毀，或不是 Word 檔）。")
-        End If
+        Dim signature = Convert.ToHexString(content, 0, Math.Min(4, content.Length))
+        Dim valid = False
+        Select Case signature
+            Case "504B0304", "7B5C7274"   ' .docx（ZIP）、存成 .doc 的 RTF
+                valid = True
+            Case "D0CF11E0"               ' .doc（OLE），裡面一定有名為 WordDocument 的資料流
+                ' 有密碼的 .docx 也是 OLE，內容放在 EncryptedPackage
+                If ContainsName(content, "EncryptedPackage") Then Throw New InvalidDataException("Word 檔有密碼保護，無法開啟。")
+                valid = ContainsName(content, "WordDocument")
+        End Select
+        If Not valid Then Throw New InvalidDataException("無法開啟 Word 檔（檔案可能損毀，或不是 Word 檔）。")
     End Sub
+
+    Private Shared Function ContainsName(content As Byte(), name As String) As Boolean
+        Return content.AsSpan().IndexOf(Text.Encoding.Unicode.GetBytes(name)) >= 0
+    End Function
 
     Private Shared Sub ConvertWithWord(wordType As Type, source As String, pdf As String)
         Dim word As Object = Nothing
