@@ -46,15 +46,26 @@ fi
 name=LibreOffice_${version}_Win_x86-64.msi
 download "win/x86_64/$name" ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db
 if command -v msiextract >/dev/null; then
-  msiextract -C "$work/msi" "$cache/$name" >/dev/null
+  msiextract -C "$work/msi" "$cache/$name" >/dev/null &
+  # 安裝檔裡有 x64、ARM64、x86 三套同名的 Visual C++ 執行階段，msiextract 會讓它們互相覆蓋，
+  # 所以另外依內部名稱取出 x64 版
+  mkdir "$work/cab" "$work/runtime"
+  msiinfo extract "$cache/$name" libreoffice1.cab > "$work/office.cab"
+  gcab -x -n -C "$work/cab" "$work/office.cab" >/dev/null
+  wait $!
+  for f in "$work"/cab/*140*.dll_amd64.*; do
+    n=${f##*/}
+    cp "$f" "$work/runtime/${n%%_amd64.*}"
+  done
+  runtime=$work/runtime
 else
   MSYS_NO_PATHCONV=1 msiexec /a "$(cygpath -w "$cache/$name")" /qn TARGETDIR="$(cygpath -w "$work")\\msi"
+  runtime=$work/msi/System64
 fi
 root=$(dirname "$(dirname "$(find "$work/msi" -name soffice.bin)")")
 cp -R "$root/." "$dest"
 
 # 沒有安裝 Visual C++ 執行階段的電腦也要能用
-runtime=$(dirname "$(find "$work/msi" -name vcruntime140_1.dll | head -1)")
 cp "$runtime"/*140*.dll "$dest/program/"
 # 試題常用字型的替代字型（寬度相同，排版才不會跑掉）
 fonts=$(dirname "$(find "$work/msi" -name Carlito-Regular.ttf | head -1)")
@@ -62,7 +73,7 @@ cp "$fonts"/{Carlito,Caladea,Liberation}*.ttf "$dest/program/resource/common/fon
 
 cd "$dest"
 # 字典、說明、圖庫、範本、圖示、Python，以及更新程式
-rm -rf help readmes share/{extensions,gallery,template,wizards,Scripts,firebird,autotext,wordbook,tipoftheday,xpdfimport} \
+rm -rf Fonts System System64 *.msi help readmes share/{extensions,gallery,template,wizards,Scripts,firebird,autotext,wordbook,tipoftheday,xpdfimport} \
   share/config/images_*.zip program/{python-core-*,python*,xpdfimport.exe,updater*,update_service*,mar.exe,quickstart.exe}
 # 只留英文與繁體中文的介面文字
 find program/resource -mindepth 1 -maxdepth 1 -type d ! -name common ! -name 'en*' ! -name 'zh_TW' -exec rm -rf {} +
@@ -71,6 +82,12 @@ for f in program/{soffice.exe,soffice.bin,vcruntime140.dll,vcruntime140_1.dll,ms
          program/resource/common/fonts/{opens___,Carlito-Regular,LiberationSerif-Regular}.ttf \
          share/registry/{main,Langpack-en-US}.xcd LICENSE.html NOTICE; do
   [ -s "$f" ] || { echo "內附的 LibreOffice 缺少 $f" >&2; exit 1; }
+done
+# 每個程式檔都必須是 x64（PE 標頭的機器類型為 8664）
+for f in program/soffice.bin program/*140*.dll; do
+  offset=$(od -An -tu4 -j60 -N4 "$f" | tr -d ' ')
+  machine=$(od -An -tx2 -j$((offset + 4)) -N2 "$f" | tr -d ' ')
+  [ "$machine" = 8664 ] || { echo "$f 不是 x64（$machine）" >&2; exit 1; }
 done
 cp -R . "$ready.part"
 mv "$ready.part" "$ready"

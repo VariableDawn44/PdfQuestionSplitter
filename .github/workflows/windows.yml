@@ -94,7 +94,7 @@ jobs:
         run: |
           if (Test-Path 'C:/Program Files/LibreOffice') { throw '測試環境已經有 LibreOffice，無法確認使用的是內附版本' }
           ./tests/windows-cli.ps1 -App app/PdfQuestionSplitter.exe -Out result/cli-word -Pdf 202_word.docx
-          Get-ChildItem app/LibreOffice -Recurse -File | ForEach-Object { "$([IO.Path]::GetRelativePath('app/LibreOffice', $_.FullName)) $($_.Length)" } | Out-File result/office-files.txt
+          Get-ChildItem app/LibreOffice -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetRelativePath('app/LibreOffice', $_.Path).Replace('\', '/'))" } | Set-Content result/office-files.txt
 
       - name: 安裝中文(繁體，台灣) OCR
         if: ${{ !cancelled() }}
