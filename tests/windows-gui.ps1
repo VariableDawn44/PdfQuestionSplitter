@@ -55,17 +55,21 @@ try {
     # 按下後會等到對話框關閉才返回，所以用另一個執行緒按
     $button = Find $window 'btnAddFiles'
     $job = Start-ThreadJob { $b = $using:button; $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-    $dialog = Wait-For '檔案對話框' {
+    Wait-For '檔案對話框' {
         $A::RootElement.FindAll($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($A::ClassNameProperty, '#32770')) |
             Where-Object { $_.Current.ProcessId -eq $process.Id } | Select-Object -First 1
-    }
-    $name = Wait-For '檔名欄位' {
-        $dialog.FindAll($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($A::AutomationIdProperty, '1148')) |
-            Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit } | Select-Object -First 1
-    }
-    (Value $name).SetValue($pdf)
+    } | Out-Null
+    # 對話框開啟時游標就在檔名欄位，直接貼上路徑再按 Enter
+    Wait-For '檔名欄位取得焦點' {
+        $focused = $A::FocusedElement
+        $focused -and $focused.Current.ProcessId -eq $process.Id -and
+            $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
+    } | Out-Null
+    Set-Clipboard $pdf
+    [System.Windows.Forms.SendKeys]::SendWait('^v')
+    Start-Sleep 1
     Save-Screen '2_選擇檔案'
-    Press ($dialog.FindFirst($Scope::Children, [System.Windows.Automation.PropertyCondition]::new($A::AutomationIdProperty, '1')))
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     Wait-For '清單中的 PDF' {
         $window.FindFirst($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($A::NameProperty, $pdf))
     } | Out-Null
