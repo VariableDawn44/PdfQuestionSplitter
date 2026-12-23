@@ -20,6 +20,12 @@ Public Class MainWindow
     Private WithEvents btnBrowseOut As Button
     Private WithEvents btnStart As Button
     Private WithEvents btnOpenOut As Button
+    Private WithEvents btnDownload As Button
+    Private WithEvents btnDismiss As Button
+    Private WithEvents btnCheckUpdate As Button
+    Private ReadOnly pnlUpdate As Border
+    Private ReadOnly lblUpdate As TextBlock
+    Private ReadOnly lblVersion As TextBlock
     Private ReadOnly pnlFileButtons As Panel
     Private ReadOnly pnlOptions As Panel
     Private ReadOnly txtOut As TextBox
@@ -45,6 +51,12 @@ Public Class MainWindow
         btnBrowseOut = Me.FindControl(Of Button)("btnBrowseOut")
         btnStart = Me.FindControl(Of Button)("btnStart")
         btnOpenOut = Me.FindControl(Of Button)("btnOpenOut")
+        btnDownload = Me.FindControl(Of Button)("btnDownload")
+        btnDismiss = Me.FindControl(Of Button)("btnDismiss")
+        btnCheckUpdate = Me.FindControl(Of Button)("btnCheckUpdate")
+        pnlUpdate = Me.FindControl(Of Border)("pnlUpdate")
+        lblUpdate = Me.FindControl(Of TextBlock)("lblUpdate")
+        lblVersion = Me.FindControl(Of TextBlock)("lblVersion")
         pnlFileButtons = Me.FindControl(Of Panel)("pnlFileButtons")
         pnlOptions = Me.FindControl(Of Panel)("pnlOptions")
         txtOut = Me.FindControl(Of TextBox)("txtOut")
@@ -53,6 +65,7 @@ Public Class MainWindow
         chkSubFolder = Me.FindControl(Of CheckBox)("chkSubFolder")
         progress = Me.FindControl(Of ProgressBar)("progress")
 
+        lblVersion.Text = $"版本 {UpdateChecker.CurrentVersion}"
         lstFiles.ItemsSource = _files
         DragDrop.AddDragOverHandler(lstFiles, AddressOf lstFiles_DragOver)
         DragDrop.AddDropHandler(lstFiles, AddressOf lstFiles_Drop)
@@ -65,6 +78,45 @@ Public Class MainWindow
             e.Cancel = True
             Await ShowMessageAsync("正在轉換中，請等待完成後再關閉。")
         End If
+    End Sub
+
+    ' ===== 檢查更新 =====
+
+    ' 開啟程式時自動檢查；沒有網路等失敗情況不打擾使用者
+    Private Async Sub MainWindow_Opened(sender As Object, e As EventArgs) Handles Me.Opened
+        Await CheckUpdateAsync(manual:=False)
+    End Sub
+
+    Private Async Sub btnCheckUpdate_Click(sender As Object, e As RoutedEventArgs) Handles btnCheckUpdate.Click
+        Await CheckUpdateAsync(manual:=True)
+    End Sub
+
+    Private Async Function CheckUpdateAsync(manual As Boolean) As Task
+        Dim current = $"版本 {UpdateChecker.CurrentVersion}"
+        btnCheckUpdate.IsEnabled = False
+        If manual Then lblVersion.Text = current & "（檢查中…）"
+        Try
+            Dim newer = Await UpdateChecker.FindNewerVersionAsync()
+            If newer IsNot Nothing Then
+                lblUpdate.Text = $"有新版本 {newer} 可以下載（目前是 {UpdateChecker.CurrentVersion}）"
+                pnlUpdate.IsVisible = True
+                lblVersion.Text = current
+            Else
+                lblVersion.Text = current & "（已是最新版）"
+            End If
+        Catch ex As Exception
+            lblVersion.Text = If(manual, current & "（無法檢查更新，請確認網路連線）", current)
+        Finally
+            btnCheckUpdate.IsEnabled = True
+        End Try
+    End Function
+
+    Private Async Sub btnDownload_Click(sender As Object, e As RoutedEventArgs) Handles btnDownload.Click
+        Await Launcher.LaunchUriAsync(UpdateChecker.DownloadPage)
+    End Sub
+
+    Private Sub btnDismiss_Click(sender As Object, e As RoutedEventArgs) Handles btnDismiss.Click
+        pnlUpdate.IsVisible = False
     End Sub
 
     ' ===== 加入 / 移除 PDF =====

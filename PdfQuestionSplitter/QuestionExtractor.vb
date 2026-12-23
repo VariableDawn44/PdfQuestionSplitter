@@ -25,7 +25,7 @@ Public Class QuestionExtractor
         Public Number As Integer
         Public Title As String
         Public PageIndex As Integer
-        Public Top As Integer
+        Public Top As Integer           ' 切割位置（標題上方的空白處）
     End Class
 
     ''' <summary>一題在某一頁上的範圍</summary>
@@ -33,6 +33,9 @@ Public Class QuestionExtractor
         Public PageIndex As Integer
         Public Rect As SKRectI
     End Class
+
+    ''' <summary>灰階值低於這個數字就算有內容</summary>
+    Private Const InkThreshold As Byte = 200
 
     ''' <summary>輸出解析度（每英吋像素）</summary>
     Public Property Dpi As Integer = 150
@@ -43,9 +46,9 @@ Public Class QuestionExtractor
     ''' <summary>訊息輸出</summary>
     Public Property Log As Action(Of String)
 
-    ' 標題格式：試題1：、題目二:、試題 6：、第三題：……
+    ' 標題格式：試題1：、題目二:、試題 6：、第三題：……（OCR 偶爾會繁簡混用，例如「試题」）
     Private Shared ReadOnly HeadingRegex As New Regex(
-        "^(?:(?:試題|題目|试题|题目)(?<n>[0-9０-９lI|]{1,2}|[一二三四五六七八九十]{1,2})題?|第(?<n>[0-9０-９]{1,2}|[一二三四五六七八九十]{1,2})題)(?<c>[:：;；、.．])?(?<t>.*)$")
+        "^(?:(?:[試试][題题]|[題题]目)(?<n>[0-9０-９lI|]{1,2}|[一二三四五六七八九十]{1,2})[題题]?|第(?<n>[0-9０-９]{1,2}|[一二三四五六七八九十]{1,2})[題题])(?<c>[:：;；、.．])?(?<t>.*)$")
     ' 只有題號的標題：6：共享停車位(16 分)
     Private Shared ReadOnly NumberOnlyHeadingRegex As New Regex("^(?<n>[0-9]{1,2})[:：]+(?<t>.+)$")
     ' 配分：(17 分)
@@ -207,7 +210,7 @@ Public Class QuestionExtractor
                 Dim compact = text.Replace(" ", "")
 
                 ' 試卷說明中的「本試卷共六題」→ 記下應有題數
-                Dim mc = Regex.Match(compact, "共([0-9]{1,2}|[一二三四五六七八九十]{1,2})題")
+                Dim mc = Regex.Match(compact, "共([0-9]{1,2}|[一二三四五六七八九十]{1,2})[題题]")
                 If mc.Success AndAlso expected = 0 Then expected = ParseNumber(mc.Groups(1).Value)
 
                 Dim n As Integer
@@ -233,7 +236,7 @@ Public Class QuestionExtractor
                 h.Number = n
                 h.Title = CleanTitle(title)
                 h.PageIndex = p
-                h.Top = ln.Top
+                h.Top = FindCutAbove(pd, ln.Top)
                 found.Add(h)
                 last = n
             Next
@@ -246,7 +249,7 @@ Public Class QuestionExtractor
 
     ''' <summary>從原始行文字取出標題（保留英文單字間的空白）</summary>
     Private Shared Function TitleFromLine(text As String) As String
-        Dim m = Regex.Match(text, "^\s*(?:試\s*題|題\s*目|试\s*题|题\s*目|第)\s*(?:[0-9０-９lI|]{1,2}|[一二三四五六七八九十]{1,2})\s*題?\s*[:：;；、.．]?\s*(.*)$")
+        Dim m = Regex.Match(text, "^\s*(?:[試试]\s*[題题]|[題题]\s*目|第)\s*(?:[0-9０-９lI|]{1,2}|[一二三四五六七八九十]{1,2})\s*[題题]?\s*[:：;；、.．]?\s*(.*)$")
         Dim t = If(m.Success, m.Groups(1).Value, text)
         t = ScoreRegex.Replace(t, "")
         Return t.Trim(" "c, ":"c, "："c, "-"c)
@@ -287,6 +290,7 @@ Public Class QuestionExtractor
         t = Regex.Replace(t, "([(（])\s+", "$1")                  ' ( Huffman → (Huffman
         t = Regex.Replace(t, "\s+([)）])", "$1")
         t = Regex.Replace(t, "(?<=[a-z])Ⅱ", "il")                 ' EmaⅡ → Email
+        t = t.Replace("嚣", "器").Replace("眗", "的").Replace("旳", "的").Replace("𨍭", "轉").Replace("题", "題")   ' macOS OCR 常見的誤認
         t = t.Replace("幂", "冪").Replace("·", "").Replace("・", "")
         t = t.Trim(" "c, ":"c, "："c, "-"c).TrimEnd("。"c, "."c)
         For Each ch In InvalidNameChars
@@ -301,16 +305,15 @@ Public Class QuestionExtractor
     '  3. 切割範圍並拼接成長圖
     ' ---------------------------------------------------------------
     Private Function GetSegments(pages As List(Of PageData), h As Heading, nextHead As Heading) As List(Of Segment)
-        Dim pad = CInt(Dpi * 0.08)
         Dim endPage = If(nextHead Is Nothing, pages.Count - 1, nextHead.PageIndex)
         Dim segs As New List(Of Segment)
 
         For p = h.PageIndex To endPage
             Dim pd = pages(p)
-            Dim top = If(p = h.PageIndex, Math.Max(pd.ContentTop, h.Top - pad), pd.ContentTop)
+            Dim top = If(p = h.PageIndex, Math.Max(pd.ContentTop, h.Top), pd.ContentTop)
             Dim bottom = pd.ContentBottom
             If nextHead IsNot Nothing AndAlso p = nextHead.PageIndex Then
-                bottom = Math.Min(bottom, nextHead.Top - pad)
+                bottom = Math.Min(bottom, nextHead.Top)
             End If
             If bottom - top < 4 Then Continue For
 
@@ -325,15 +328,44 @@ Public Class QuestionExtractor
         Return segs
     End Function
 
+    ''' <summary>
+    ''' 決定標題上方的切割位置：通常留一點空白；若前一題的內容緊貼標題，就切在兩者之間的空白列，
+    ''' 避免把前一題的最後一行切成兩半。
+    ''' </summary>
+    Private Function FindCutAbove(pd As PageData, headingTop As Integer) As Integer
+        Dim pad = CInt(Dpi * 0.08)
+        Dim limit = Math.Max(0, headingTop - pad)
+        Dim y = Math.Min(headingTop, pd.Height - 1)
+        ' OCR 的上緣可能落在標題筆畫裡，先往上走到空白列
+        While y > limit AndAlso HasInk(pd, y)
+            y -= 1
+        End While
+        If y <= limit Then Return limit   ' 找不到空白（例如左側有整條直線）
+        While y > limit AndAlso Not HasInk(pd, y - 1)
+            y -= 1
+        End While
+        Return y
+    End Function
+
+    Private Shared Function HasInk(pd As PageData, y As Integer) As Boolean
+        Dim count = 0
+        For i = y * pd.Width To (y + 1) * pd.Width - 1
+            If pd.Gray(i) < InkThreshold Then
+                count += 1
+                If count >= 2 Then Return True
+            End If
+        Next
+        Return False
+    End Function
+
     ''' <summary>在指定的上下範圍內找出有內容（深色像素）的區域</summary>
     Private Function InkBounds(pd As PageData, top As Integer, bottom As Integer) As SKRectI?
-        Const threshold As Byte = 200
         Dim minX = Integer.MaxValue, maxX = -1, minY = -1, maxY = -1
         For y = Math.Max(0, top) To Math.Min(pd.Height, bottom) - 1
             Dim rowStart = y * pd.Width
             Dim count = 0, rowMin = -1, rowMax = -1
             For x = 0 To pd.Width - 1
-                If pd.Gray(rowStart + x) < threshold Then
+                If pd.Gray(rowStart + x) < InkThreshold Then
                     count += 1
                     If rowMin < 0 Then rowMin = x
                     rowMax = x
