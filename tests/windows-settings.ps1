@@ -55,6 +55,11 @@ $process = Start-Process $exe -PassThru
 try {
     $window = Get-MainWindow
     Start-Sleep 3
+    Click-On (Find $window 'btnSettings')
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Start-Sleep -Milliseconds 700
+    if (Find $window 'btnBack') { throw '按 Esc 沒有返回主畫面' }
+    Write-Host '✔ 按 Esc 返回主畫面'
     Select-Theme 'Dark'
     Assert-Background '202020' '切成深色'
     foreach ($tab in 'General', 'Appearance', 'Update', 'About', 'Output') {

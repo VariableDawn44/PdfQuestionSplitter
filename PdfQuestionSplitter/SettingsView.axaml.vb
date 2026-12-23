@@ -1,5 +1,4 @@
 Imports Avalonia.Controls
-Imports Avalonia.Input
 Imports Avalonia.Interactivity
 Imports Avalonia.Markup.Xaml
 
@@ -97,12 +96,6 @@ Public Class SettingsView
     ' 視窗較窄時，分類改排在上方
     Private Sub SettingsView_SizeChanged(sender As Object, e As SizeChangedEventArgs) Handles Me.SizeChanged
         tabs.TabStripPlacement = If(e.NewSize.Width < 520, Dock.Top, Dock.Left)
-    End Sub
-
-    Private Sub SettingsView_KeyDown(sender As Object, e As KeyEventArgs) Handles Me.KeyDown
-        If e.Key <> Key.Escape Then Return
-        e.Handled = True
-        RaiseEvent Closed()
     End Sub
 
     Private Sub btnBack_Click(sender As Object, e As RoutedEventArgs) Handles btnBack.Click

@@ -143,7 +143,14 @@ Public Class MainWindow
     Private Sub btnSettings_Click(sender As Object, e As RoutedEventArgs) Handles btnSettings.Click
         pnlHome.IsVisible = False
         viewSettings.IsVisible = True
-        viewSettings.Focus()   ' 讓 Esc 可以返回
+        viewSettings.Focus()   ' 接著按 Tab 會從設定頁面開始
+    End Sub
+
+    ' 由視窗處理，不論焦點在哪裡都能按 Esc 返回
+    Private Sub MainWindow_KeyDown(sender As Object, e As KeyEventArgs) Handles Me.KeyDown
+        If e.Key <> Key.Escape OrElse Not viewSettings.IsVisible Then Return
+        e.Handled = True
+        viewSettings_Closed()
     End Sub
 
     Private Sub viewSettings_Closed() Handles viewSettings.Closed
