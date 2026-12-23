@@ -1,5 +1,6 @@
 ﻿Imports System.IO
 Imports System.Text.RegularExpressions
+Imports System.Threading
 Imports PDFtoImage
 Imports SkiaSharp
 
@@ -58,9 +59,9 @@ Public Class QuestionExtractor
     ''' <summary>訊息輸出</summary>
     Public Property Log As Action(Of String)
 
-    ' 標題格式：試題1：、題目二:、試題 6：、第三題：……（OCR 偶爾會繁簡混用，例如「試题」）
+    ' 標題格式：試題1：、題目二:、試題 6：、第三題：……（OCR 偶爾會繁簡混用，例如「試题」，或把「試」認成「战」）
     Private Shared ReadOnly HeadingRegex As New Regex(
-        "^(?:(?:[試试][題题]|[題题]目)(?<n>[0-9０-９lI|]{1,2}|[一二三四五六七八九十]{1,2})[題题]?|第(?<n>[0-9０-９]{1,2}|[一二三四五六七八九十]{1,2})[題题])(?<c>[:：;；、.．])?(?<t>.*)$")
+        "^(?:(?:[試试战戰][題题]|[題题]目)(?<n>[0-9０-９lI|]{1,2}|[一二三四五六七八九十]{1,2})[題题]?|第(?<n>[0-9０-９]{1,2}|[一二三四五六七八九十]{1,2})[題题])(?<c>[:：;；、.．])?(?<t>.*)$")
     ' 只有題號的標題：6：共享停車位(16 分)
     Private Shared ReadOnly NumberOnlyHeadingRegex As New Regex("^(?<n>[0-9]{1,2})[:：]+(?<t>.+)$")
     ' 配分：(17 分)
@@ -73,16 +74,16 @@ Public Class QuestionExtractor
         Path.GetInvalidFileNameChars().Union("\/:*?""<>|").ToArray()
 
     ''' <summary>
-    ''' 處理一個 PDF：依題目切割並存成圖片，傳回輸出的檔案清單。
+    ''' 處理一個 PDF：依題目切割並存成圖片，每輸出一張就加入 outputs。
+    ''' prefix 是輸出檔名的開頭（見 GetPrefix）。
     ''' </summary>
-    Public Async Function ProcessAsync(pdfPath As String, outDir As String) As Task(Of List(Of String))
-        Dim outputs As New List(Of String)
+    Public Async Function ProcessAsync(pdfPath As String, prefix As String, outDir As String,
+                                       outputs As List(Of String), token As CancellationToken) As Task
         Dim pdf = File.ReadAllBytes(pdfPath)
-        Dim pages = LoadPages(pdf)
+        Dim pages = LoadPages(pdf, token)
         Try
-            Dim result = Await RecognizeAsync(pages, pdf)
+            Dim result = Await RecognizeAsync(pages, pdf, token)
             Directory.CreateDirectory(outDir)
-            Dim prefix = GetPrefix(pdfPath)
             If DumpOcr Then
                 Dim sbDump As New System.Text.StringBuilder()
                 For p = 0 To pages.Count - 1
@@ -101,14 +102,16 @@ Public Class QuestionExtractor
             If heads.Count = 0 Then
                 Log?.Invoke("  ⚠ 找不到題目標題，改成每一頁輸出一張圖片")
                 For i = 0 To pages.Count - 1
+                    token.ThrowIfCancellationRequested()
                     Dim f = Path.Combine(outDir, $"{prefix}_第{i + 1}頁.png")
                     PngFile.Save(pages(i).Image, f, Dpi)
                     outputs.Add(f)
                 Next
-                Return outputs
+                Return
             End If
 
             For k = 0 To heads.Count - 1
+                token.ThrowIfCancellationRequested()
                 Dim h = heads(k)
                 Dim nextHead = If(k < heads.Count - 1, heads(k + 1), Nothing)
                 Dim segs = GetSegments(pages, h, nextHead)
@@ -133,12 +136,11 @@ Public Class QuestionExtractor
                 p.Image.Dispose()
             Next
         End Try
-        Return outputs
     End Function
 
     ''' <summary>檔名前綴：檔名開頭是年度（例如 114_術科題目.pdf）就用年度，否則用檔名</summary>
-    Public Shared Function GetPrefix(pdfPath As String) As String
-        Dim baseName = Path.GetFileNameWithoutExtension(pdfPath)
+    Public Shared Function GetPrefix(filePath As String) As String
+        Dim baseName = Path.GetFileNameWithoutExtension(filePath)
         Dim m = Regex.Match(baseName, "^(\d{2,3})(?!\d)")
         Return If(m.Success, m.Groups(1).Value, baseName)
     End Function
@@ -146,13 +148,14 @@ Public Class QuestionExtractor
     ' ---------------------------------------------------------------
     '  1. PDF 每頁轉成圖片並讀取文字
     ' ---------------------------------------------------------------
-    Private Function LoadPages(pdf As Byte()) As List(Of PageData)
+    Private Function LoadPages(pdf As Byte(), token As CancellationToken) As List(Of PageData)
         Dim pages As New List(Of PageData)
         Try
             For Each image In Conversion.ToImages(pdf, options:=New RenderOptions(Dpi:=Dpi, BackgroundColor:=SKColors.White))
                 Dim pd As New PageData() With {.Image = image, .Width = image.Width, .Height = image.Height}
                 pages.Add(pd)
                 pd.Gray = ToGray(image)
+                token.ThrowIfCancellationRequested()
             Next
         Catch
             ' 讀到一半失敗時，釋放已經讀進來的頁面圖片
@@ -234,7 +237,7 @@ Public Class QuestionExtractor
     ''' 先用 PDF 內建的文字找標題；有缺漏（掃描檔、亂碼、部分頁面是圖片）才用 OCR，
     ''' 並採用找到較多題的一種。
     ''' </summary>
-    Private Async Function RecognizeAsync(pages As List(Of PageData), pdf As Byte()) As Task(Of HeadingResult)
+    Private Async Function RecognizeAsync(pages As List(Of PageData), pdf As Byte(), token As CancellationToken) As Task(Of HeadingResult)
         Dim textLines As New List(Of List(Of OcrTextLine))
         Using reader As New PdfTextReader(pdf)
             For i = 0 To pages.Count - 1
@@ -251,10 +254,11 @@ Public Class QuestionExtractor
         Try
             Dim ocr = OcrReader.Create()
             For Each pd In pages
+                token.ThrowIfCancellationRequested()
                 ocrLines.Add(Await ocr.RecognizeAsync(pd.Image))
                 Log?.Invoke($"  已讀取第 {ocrLines.Count}/{pages.Count} 頁（OCR）")
             Next
-        Catch ex As Exception When fromText.Items.Count > 0
+        Catch ex As Exception When fromText.Items.Count > 0 AndAlso Not token.IsCancellationRequested
             Log?.Invoke("  ⚠ 無法使用 OCR，只用 PDF 內建文字：" & ex.Message)
             Return fromText
         End Try
@@ -368,7 +372,7 @@ Public Class QuestionExtractor
 
     ''' <summary>從原始行文字取出標題（保留英文單字間的空白）</summary>
     Private Shared Function TitleFromLine(text As String) As String
-        Dim m = Regex.Match(text, "^\s*(?:[試试]\s*[題题]|[題题]\s*目|第)\s*(?:[0-9０-９lI|]{1,2}|[一二三四五六七八九十]{1,2})\s*[題题]?\s*[:：;；、.．]?\s*(.*)$")
+        Dim m = Regex.Match(text, "^\s*(?:[試试战戰]\s*[題题]|[題题]\s*目|第)\s*(?:[0-9０-９lI|]{1,2}|[一二三四五六七八九十]{1,2})\s*[題题]?\s*[:：;；、.．]?\s*(.*)$")
         Dim t = If(m.Success, m.Groups(1).Value, text)
         t = ScoreRegex.Replace(t, "")
         Return t.Trim(" "c, ":"c, "："c, "-"c)

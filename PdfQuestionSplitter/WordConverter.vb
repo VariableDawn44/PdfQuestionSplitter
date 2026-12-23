@@ -1,0 +1,153 @@
+Option Strict Off   ' 用晚期繫結操作 Word，不需要安裝或附帶 Office 的元件
+
+Imports System.ComponentModel
+Imports System.IO
+Imports System.Runtime.InteropServices
+Imports System.Threading
+
+''' <summary>
+''' 把 Word 檔轉成暫存的 PDF。使用電腦上已安裝的 Microsoft Word（只有 Windows）或 LibreOffice；
+''' 原始檔案以唯讀方式開啟，不會修改。一批轉換共用一個物件，用完要 Dispose 才會刪除暫存檔。
+''' </summary>
+Public Class WordConverter
+    Implements IDisposable
+
+    Private Const TimeoutSeconds As Integer = 180
+
+    Private ReadOnly _tempDir As String = Path.Combine(Path.GetTempPath(), "PdfQuestionSplitter_" & Guid.NewGuid().ToString("N"))
+    Private _count As Integer = 0
+
+    Public Shared Function IsWordFile(filePath As String) As Boolean
+        Return filePath.EndsWith(".docx", StringComparison.OrdinalIgnoreCase) OrElse
+               filePath.EndsWith(".doc", StringComparison.OrdinalIgnoreCase)
+    End Function
+
+    ''' <summary>傳回暫存 PDF 的路徑</summary>
+    Public Async Function ToPdfAsync(wordPath As String, log As Action(Of String), token As CancellationToken) As Task(Of String)
+        CheckFormat(wordPath)
+        ' 用簡單的檔名複製一份：不會鎖住原始檔，也避免特殊字元造成問題
+        _count += 1
+        Dim folder = Path.Combine(_tempDir, _count.ToString())
+        Directory.CreateDirectory(folder)
+        Dim source = Path.Combine(folder, "source" & Path.GetExtension(wordPath).ToLowerInvariant())
+        Dim pdf = Path.Combine(folder, "source.pdf")
+        File.Copy(wordPath, source)
+        File.SetAttributes(source, FileAttributes.Normal)
+
+        Dim office = FindLibreOffice()
+        If OperatingSystem.IsWindows() Then
+            Dim wordType = Type.GetTypeFromProgID("Word.Application")
+            If wordType IsNot Nothing Then
+                Try
+                    log?.Invoke("  正在用 Microsoft Word 轉成 PDF…")
+                    ConvertWithWord(wordType, source, pdf)
+                    If File.Exists(pdf) Then Return pdf
+                    Throw New IOException("Word 沒有產生 PDF。")
+                Catch ex As Exception When office <> "" AndAlso Not token.IsCancellationRequested
+                    log?.Invoke("  ⚠ Microsoft Word 無法轉換，改用 LibreOffice：" & ex.Message)
+                End Try
+            End If
+        End If
+        token.ThrowIfCancellationRequested()
+        If office = "" Then
+            Throw New InvalidOperationException(If(OperatingSystem.IsWindows(),
+                "讀取 Word 檔需要安裝 Microsoft Word 或 LibreOffice（免費）；也可以先自行轉存成 PDF。",
+                "讀取 Word 檔需要安裝 LibreOffice（免費）；也可以先自行轉存成 PDF。"))
+        End If
+        log?.Invoke("  正在用 LibreOffice 轉成 PDF…")
+        Await ConvertWithLibreOfficeAsync(office, source, folder, token).ConfigureAwait(False)
+        If Not File.Exists(pdf) Then Throw New IOException("LibreOffice 無法轉換這個檔案（可能損毀或有密碼保護）。")
+        Return pdf
+    End Function
+
+    ' LibreOffice 會把任何內容當成純文字開啟，所以先檢查是不是 Word 檔
+    Private Shared Sub CheckFormat(wordPath As String)
+        Dim head(3) As Byte
+        Using fs As New FileStream(wordPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
+            Dim length = fs.ReadAtLeast(head, 4, throwOnEndOfStream:=False)
+        End Using
+        Dim signature = Convert.ToHexString(head)
+        ' 依序是 .docx（ZIP）、.doc（OLE，有密碼的 .docx 也是）、存成 .doc 的 RTF
+        If signature <> "504B0304" AndAlso signature <> "D0CF11E0" AndAlso signature <> "7B5C7274" Then
+            Throw New InvalidDataException("無法開啟 Word 檔（檔案可能損毀，或不是 Word 檔）。")
+        End If
+    End Sub
+
+    Private Shared Sub ConvertWithWord(wordType As Type, source As String, pdf As String)
+        Dim word As Object = Nothing
+        Dim doc As Object = Nothing
+        Try
+            word = Activator.CreateInstance(wordType)
+            word.Visible = False
+            word.DisplayAlerts = 0
+            word.AutomationSecurity = 3   ' 停用巨集
+            ' 給一個不會對的密碼：有密碼保護時會直接失敗，而不是跳出看不見的輸入視窗
+            doc = word.Documents.Open(FileName:=source, ConfirmConversions:=False, ReadOnly:=True,
+                                      AddToRecentFiles:=False, PasswordDocument:="-", Visible:=False)
+            doc.ExportAsFixedFormat(OutputFileName:=pdf, ExportFormat:=17)
+        Finally
+            Try
+                If doc IsNot Nothing Then doc.Close(SaveChanges:=0)
+            Catch ex As COMException
+            End Try
+            Try
+                If word IsNot Nothing Then word.Quit(SaveChanges:=0)
+            Catch ex As COMException
+            End Try
+            If doc IsNot Nothing Then Marshal.FinalReleaseComObject(doc)
+            If word IsNot Nothing Then Marshal.FinalReleaseComObject(word)
+        End Try
+    End Sub
+
+    Private Async Function ConvertWithLibreOfficeAsync(office As String, source As String, folder As String, token As CancellationToken) As Task
+        Dim info As New ProcessStartInfo(office) With {
+            .UseShellExecute = False, .CreateNoWindow = True,
+            .RedirectStandardOutput = True, .RedirectStandardError = True}
+        ' 使用自己的設定資料夾，LibreOffice 已經開啟時也能轉換，也不會動到使用者的設定
+        Dim profile = New Uri(Path.Combine(_tempDir, "profile")).AbsoluteUri
+        For Each a In {"-env:UserInstallation=" & profile, "--headless", "--norestore",
+                       "--convert-to", "pdf", "--outdir", folder, source}
+            info.ArgumentList.Add(a)
+        Next
+        Using p = Process.Start(info), timeout = CancellationTokenSource.CreateLinkedTokenSource(token)
+            timeout.CancelAfter(TimeSpan.FromSeconds(TimeoutSeconds))
+            ' 讀掉輸出，避免緩衝區滿了之後停住
+            Dim output = p.StandardOutput.ReadToEndAsync()
+            Dim errors = p.StandardError.ReadToEndAsync()
+            Try
+                Await p.WaitForExitAsync(timeout.Token).ConfigureAwait(False)
+            Catch ex As OperationCanceledException
+                Try
+                    p.Kill(entireProcessTree:=True)
+                    p.WaitForExit(5000)
+                Catch killError As Exception When TypeOf killError Is InvalidOperationException OrElse TypeOf killError Is Win32Exception
+                End Try
+                token.ThrowIfCancellationRequested()
+                Throw New TimeoutException($"LibreOffice 超過 {TimeoutSeconds} 秒沒有完成。")
+            End Try
+        End Using
+    End Function
+
+    Private Shared Function FindLibreOffice() As String
+        Dim candidates As New List(Of String)
+        If OperatingSystem.IsWindows() Then
+            For Each root In {Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86}
+                candidates.Add(Path.Combine(Environment.GetFolderPath(root), "LibreOffice", "program", "soffice.exe"))
+            Next
+        Else
+            Dim home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+            For Each root In {"/Applications", Path.Combine(home, "Applications")}
+                candidates.Add(Path.Combine(root, "LibreOffice.app/Contents/MacOS/soffice"))
+            Next
+        End If
+        Return If(candidates.FirstOrDefault(AddressOf File.Exists), "")
+    End Function
+
+    Public Sub Dispose() Implements IDisposable.Dispose
+        Try
+            If Directory.Exists(_tempDir) Then Directory.Delete(_tempDir, recursive:=True)
+        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+        End Try
+    End Sub
+
+End Class

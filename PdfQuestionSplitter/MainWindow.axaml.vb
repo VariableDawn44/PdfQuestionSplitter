@@ -1,5 +1,6 @@
 Imports System.Collections.ObjectModel
 Imports System.IO
+Imports System.Threading
 Imports Avalonia.Controls
 Imports Avalonia.Controls.Primitives
 Imports Avalonia.Input
@@ -21,6 +22,7 @@ Public Class MainWindow
     Private WithEvents btnClear As Button
     Private WithEvents btnBrowseOut As Button
     Private WithEvents btnStart As Button
+    Private WithEvents btnCancel As Button
     Private WithEvents btnOpenOut As Button
     Private WithEvents btnDownload As Button
     Private WithEvents btnDismiss As Button
@@ -46,7 +48,8 @@ Public Class MainWindow
 
     Private ReadOnly _files As New ObservableCollection(Of String)
     Private ReadOnly _settings As AppSettings = AppSettings.Load()
-    Private _busy As Boolean = False      ' 轉換中
+    Private _cancel As CancellationTokenSource   ' 轉換中才有
+    Private _closeWhenStopped As Boolean = False
 
     Public Sub New()
         Me.New("")
@@ -61,6 +64,7 @@ Public Class MainWindow
         btnClear = Me.FindControl(Of Button)("btnClear")
         btnBrowseOut = Me.FindControl(Of Button)("btnBrowseOut")
         btnStart = Me.FindControl(Of Button)("btnStart")
+        btnCancel = Me.FindControl(Of Button)("btnCancel")
         btnOpenOut = Me.FindControl(Of Button)("btnOpenOut")
         btnDownload = Me.FindControl(Of Button)("btnDownload")
         btnDismiss = Me.FindControl(Of Button)("btnDismiss")
@@ -95,11 +99,16 @@ Public Class MainWindow
         If startupMessage <> "" Then AppendLog(startupMessage)
     End Sub
 
-    ' 轉換中關閉視窗會中斷輸出，所以先擋下來（系統關機時不擋）
+    ' 轉換中關閉視窗要先確認，並等目前的步驟停下來才關閉（系統關機時不擋）
     Private Async Sub MainWindow_Closing(sender As Object, e As WindowClosingEventArgs) Handles Me.Closing
-        If _busy AndAlso e.CloseReason <> WindowCloseReason.OSShutdown Then
-            e.Cancel = True
-            Await ShowMessageAsync("正在轉換中，請等待完成後再關閉。")
+        If _cancel Is Nothing OrElse e.CloseReason = WindowCloseReason.OSShutdown Then Return
+        e.Cancel = True
+        If Not Await ShowMessageAsync("正在轉換中，要取消轉換並關閉嗎？已輸出的圖片會保留。", "取消並關閉", "繼續轉換") Then Return
+        If _cancel Is Nothing Then   ' 回答之前就轉換完了
+            Close()
+        Else
+            _closeWhenStopped = True
+            CancelConversion()
         End If
     End Sub
 
@@ -256,18 +265,20 @@ Public Class MainWindow
         pnlUpdate.IsVisible = False
     End Sub
 
-    ' ===== 加入 / 移除 PDF =====
+    ' ===== 加入 / 移除檔案 =====
 
     Private Async Sub btnAddFiles_Click(sender As Object, e As RoutedEventArgs) Handles btnAddFiles.Click
         Dim picked = Await StorageProvider.OpenFilePickerAsync(New FilePickerOpenOptions() With {
-            .Title = "選擇術科 PDF 檔案",
+            .Title = "選擇術科 PDF 或 Word 檔案",
             .AllowMultiple = True,
-            .FileTypeFilter = {FilePickerFileTypes.Pdf}})
+            .FileTypeFilter = {New FilePickerFileType("PDF 與 Word 檔案") With {
+                .Patterns = {"*.pdf", "*.docx", "*.doc"},
+                .AppleUniformTypeIdentifiers = {"com.adobe.pdf", "org.openxmlformats.wordprocessingml.document", "com.microsoft.word.doc"}}}})
         AddFiles(LocalPaths(picked))
     End Sub
 
     Private Async Sub btnAddFolder_Click(sender As Object, e As RoutedEventArgs) Handles btnAddFolder.Click
-        Dim folder = Await PickFolderAsync("選擇含有術科 PDF 的資料夾（會加入資料夾內所有 PDF）", "")
+        Dim folder = Await PickFolderAsync("選擇含有術科試題的資料夾（會加入資料夾內所有 PDF 與 Word 檔）", "")
         If folder <> "" Then AddFiles({folder})
     End Sub
 
@@ -282,19 +293,19 @@ Public Class MainWindow
     End Sub
 
     Private Sub lstFiles_DragOver(sender As Object, e As DragEventArgs)
-        Dim accept = Not _busy AndAlso e.DataTransfer.Contains(DataFormat.File)
+        Dim accept = _cancel Is Nothing AndAlso e.DataTransfer.Contains(DataFormat.File)
         e.DragEffects = If(accept, DragDropEffects.Copy, DragDropEffects.None)
     End Sub
 
     Private Sub lstFiles_Drop(sender As Object, e As DragEventArgs)
-        If _busy Then Return
+        If _cancel IsNot Nothing Then Return
         Dim items = e.DataTransfer.TryGetFiles()
         If items IsNot Nothing Then AddFiles(LocalPaths(items))
     End Sub
 
     Private Sub AddFiles(paths As IEnumerable(Of String))
         Try
-            For Each f In PdfFiles.Collect(paths)
+            For Each f In InputFiles.Collect(paths)
                 If Not _files.Contains(f) Then _files.Add(f)
             Next
         Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
@@ -343,7 +354,7 @@ Public Class MainWindow
 
     Private Async Sub btnStart_Click(sender As Object, e As RoutedEventArgs) Handles btnStart.Click
         If _files.Count = 0 Then
-            Await ShowMessageAsync("請先加入術科 PDF 檔案。")
+            Await ShowMessageAsync("請先加入術科 PDF 或 Word 檔案。")
             Return
         End If
         If OutputPath = "" Then
@@ -363,26 +374,49 @@ Public Class MainWindow
         txtLog.Text = ""
         progress.Maximum = options.Files.Count
         progress.Value = 0
-        SetBusy(True)
         Dim result As ConversionResult
+        _cancel = New CancellationTokenSource()
+        SetBusy(True)
         Try
-            result = Await converter.RunAsync(options)
+            result = Await converter.RunAsync(options, _cancel.Token)
         Finally
+            _cancel.Dispose()
+            _cancel = Nothing
             SetBusy(False)
         End Try
-        If result.OutputError <> "" Then
+        If _closeWhenStopped Then
+            Close()
+        ElseIf result.OutputError <> "" Then
             Await ShowMessageAsync("無法建立輸出資料夾：" & result.OutputError)
-        ElseIf _settings.OpenFolderWhenDone AndAlso Directory.Exists(options.OutputRoot) Then
+        ElseIf Not result.Canceled AndAlso _settings.OpenFolderWhenDone AndAlso Directory.Exists(options.OutputRoot) Then
             Await Launcher.LaunchDirectoryInfoAsync(New DirectoryInfo(options.OutputRoot))
         End If
     End Sub
 
-    Private Sub SetBusy(busy As Boolean)
-        _busy = busy
+    Private Sub btnCancel_Click(sender As Object, e As RoutedEventArgs) Handles btnCancel.Click
+        CancelConversion()
+    End Sub
+
+    Private Sub CancelConversion()
+        btnCancel.IsEnabled = False
+        btnCancel.Content = "正在取消…"
+        _cancel.Cancel()
+    End Sub
+
+    Private Async Sub SetBusy(busy As Boolean)
         For Each c In New Control() {pnlFileButtons, pnlOptions, txtOut, btnBrowseOut, btnStart}
             c.IsEnabled = Not busy
         Next
         Cursor = If(busy, New Cursor(StandardCursorType.AppStarting), Cursor.Default)
+        btnStart.IsVisible = Not busy
+        btnCancel.IsVisible = busy
+        btnCancel.Content = "取消轉換"
+        btnCancel.IsEnabled = False
+        If Not busy Then Return
+        ' 兩顆按鈕在同一個位置，稍後才能按，避免連按兩下「開始轉換」變成取消
+        Dim current = _cancel
+        Await Task.Delay(600)
+        If current Is _cancel AndAlso Not current.IsCancellationRequested Then btnCancel.IsEnabled = True
     End Sub
 
     Private Sub AppendLog(msg As String)
@@ -390,22 +424,35 @@ Public Class MainWindow
         txtLog.CaretIndex = txtLog.Text.Length   ' 捲動到最後一行
     End Sub
 
-    ''' <summary>簡單的訊息視窗（Avalonia 沒有內建 MessageBox）</summary>
-    Private Async Function ShowMessageAsync(message As String) As Task
+    ''' <summary>
+    ''' 簡單的訊息視窗（Avalonia 沒有內建 MessageBox）。按 okText 傳回 True；
+    ''' 有 cancelText 時多一顆按鈕（也是預設按鈕），按它、按 Esc 或關閉視窗都傳回 False。
+    ''' </summary>
+    Private Async Function ShowMessageAsync(message As String, Optional okText As String = "確定", Optional cancelText As String = "") As Task(Of Boolean)
         Dim ok As New Button() With {
-            .Content = "確定", .IsDefault = True, .IsCancel = True, .MinWidth = 80,
-            .HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            .Content = okText, .IsDefault = cancelText = "", .IsCancel = cancelText = "", .MinWidth = 80,
             .HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center}
         Dim panel As New StackPanel() With {.Margin = New Avalonia.Thickness(20), .Spacing = 16}
         panel.Children.Add(New TextBlock() With {.Text = message, .TextWrapping = Avalonia.Media.TextWrapping.Wrap})
-        panel.Children.Add(ok)
+        Dim buttons As New StackPanel() With {
+            .Orientation = Avalonia.Layout.Orientation.Horizontal, .Spacing = 8,
+            .HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right}
+        buttons.Children.Add(ok)
+        panel.Children.Add(buttons)
         Dim dialog As New Window() With {
             .Title = Title, .Content = panel, .FontFamily = FontFamily,
             .SizeToContent = SizeToContent.WidthAndHeight, .MinWidth = 280, .MaxWidth = 480,
             .CanResize = False, .ShowInTaskbar = False,
             .WindowStartupLocation = WindowStartupLocation.CenterOwner}
-        AddHandler ok.Click, Sub() dialog.Close()
-        Await dialog.ShowDialog(Me)
+        AddHandler ok.Click, Sub() dialog.Close(True)
+        If cancelText <> "" Then
+            Dim cancel As New Button() With {
+                .Content = cancelText, .IsDefault = True, .IsCancel = True, .MinWidth = 80,
+                .HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center}
+            AddHandler cancel.Click, Sub() dialog.Close(False)
+            buttons.Children.Add(cancel)
+        End If
+        Return Await dialog.ShowDialog(Of Boolean)(Me)
     End Function
 
 End Class

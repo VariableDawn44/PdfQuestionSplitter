@@ -6,7 +6,7 @@
 
 ## 重點
 
-- PDF、圖片與辨識出的文字都只在你的電腦上處理，本程式不會上傳。
+- 試題（PDF、Word）、圖片與辨識出的文字都只在你的電腦上處理，本程式不會上傳。
 - 只有在你同意後，本程式才會自動連線到 GitHub 查詢最新版本，隨時可以關閉。
 - 開發者沒有架設伺服器，不會收到你的 IP 位址、檔案或使用紀錄。
 
@@ -30,7 +30,8 @@
 | 內容 | 位置 | 如何刪除 |
 |---|---|---|
 | 設定（外觀、預設輸出資料夾、視窗大小等） | Windows：`%APPDATA%\PdfQuestionSplitter`<br>macOS：`~/Library/Application Support/PdfQuestionSplitter` | 刪除該資料夾 |
-| 題目圖片與 `轉換紀錄.txt`（含 PDF 檔名與輸出資料夾路徑） | 你選擇的輸出資料夾 | 直接刪除檔案 |
+| 題目圖片與 `轉換紀錄.txt`（含試題檔名與輸出資料夾路徑） | 你選擇的輸出資料夾 | 直接刪除檔案 |
+| 轉換 Word 檔時的複本與暫存 PDF | 系統的暫存資料夾（`PdfQuestionSplitter_` 開頭） | 轉換結束後自動刪除；程式異常結束時可能留下，可直接刪除 |
 | 使用 `--dump` 時的 `_OCR.txt`（讀到的文字） | 輸出資料夾 | 直接刪除檔案 |
 | 命令列模式失敗時的 `轉換紀錄_最後一次.txt` | 程式所在的資料夾 | 直接刪除檔案 |
 
@@ -40,6 +41,10 @@
 
 - 文字辨識使用 Windows 或 macOS 內建的 OCR。
 - 程式異常結束時，Windows 或 macOS 可能依**你的系統設定**，把當機報告送給 Microsoft 或 Apple；Windows 版內含的 .NET 也會提供當機資訊給 Windows 錯誤報告。開發者不會主動取得這些報告，你可以在系統的隱私權設定中調整。
+
+## 轉換 Word 檔
+
+轉換 Word 檔時，本程式會在你的電腦上啟動已安裝的 Microsoft Word 或 LibreOffice。這些軟體不是本程式的一部分，它們是否連線（例如傳送使用狀況，或下載文件中連結的外部圖片）取決於該軟體的設定與隱私權政策。本程式會要求 Word 停用巨集。
 
 ## 回報問題
 
@@ -69,13 +74,15 @@ PdfQuestionSplitter is developed by GitHub user [VariableDawn44](https://github.
 
 **Summary**
 
-- PDFs, images and recognised text are processed only on your computer. The app does not upload them.
+- Exam files (PDF, Word), images and recognised text are processed only on your computer. The app does not upload them.
 - The app checks GitHub for new versions automatically only if you agree, and you can turn this off at any time.
 - The developer runs no server and does not receive your IP address, files or usage records.
 
 **Update check.** On first launch the app asks whether to check for updates automatically; it makes no automatic connection until you choose. If you agree, it contacts `api.github.com` to read the latest version number each time the window opens. You can also check manually at any time. On each check, GitHub receives your IP address, the time of the request, and the app's name and version (for example `PdfQuestionSplitter/2.4.0`). No file names, file contents, settings, account or device identifiers are sent. The only purpose is to tell you whether a newer version exists. GitHub may process this data in the United States and other countries; for retention and your rights, see the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). To turn it off, open 設定 (Settings) → 更新 (Updates) and clear 開啟程式時自動檢查更新. Everything else keeps working. Command-line mode never checks for updates. Download, project page and report buttons open GitHub in your browser.
 
-**Data on your computer.** Settings are stored in `%APPDATA%\PdfQuestionSplitter` (Windows) or `~/Library/Application Support/PdfQuestionSplitter` (macOS). Images and a log (`轉換紀錄.txt`, containing PDF file names and the output path) are written to the output folder you choose. `--dump` also writes the recognised text there. If command-line mode fails, a log is written next to the program. Paths may contain your user name, so check a log before sharing it. Deleting these files removes the data; removing the app does not delete them.
+**Data on your computer.** Settings are stored in `%APPDATA%\PdfQuestionSplitter` (Windows) or `~/Library/Application Support/PdfQuestionSplitter` (macOS). Images and a log (`轉換紀錄.txt`, containing exam file names and the output path) are written to the output folder you choose. `--dump` also writes the recognised text there. If command-line mode fails, a log is written next to the program. Paths may contain your user name, so check a log before sharing it. Deleting these files removes the data; removing the app does not delete them.
+
+**Word files.** To convert a Word file, the app starts the Microsoft Word or LibreOffice already installed on your computer. They are not part of this app; whether they connect to the internet (for example to send usage data or load external images linked in a document) depends on their own settings and privacy policies. The app asks Word to disable macros. A copy of the file and a temporary PDF are kept in the system temp folder (`PdfQuestionSplitter_…`) and deleted when the conversion ends; they may remain if the app crashes.
 
 **Operating system features.** Text recognition uses the OCR built into Windows or macOS. If the app crashes, Windows or macOS may send a crash report to Microsoft or Apple depending on **your system settings**; on Windows, the included .NET runtime also supplies crash information to Windows Error Reporting. The developer does not actively obtain these reports.
 

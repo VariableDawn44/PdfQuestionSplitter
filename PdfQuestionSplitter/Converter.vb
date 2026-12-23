@@ -1,5 +1,6 @@
 Imports System.IO
 Imports System.Text
+Imports System.Threading
 Imports PDFtoImage.Exceptions
 
 ''' <summary>一次轉換的設定</summary>
@@ -20,25 +21,40 @@ Public Class ConversionResult
     Public Property Success As Boolean
     ''' <summary>輸出資料夾無法建立時的說明，其餘情況為空字串</summary>
     Public Property OutputError As String = ""
+    ''' <summary>使用者中途取消</summary>
+    Public Property Canceled As Boolean
     Public Property LogText As String = ""
 End Class
 
-''' <summary>收集與排序 PDF 檔案</summary>
-Public Module PdfFiles
+''' <summary>收集與排序 PDF 與 Word 檔案</summary>
+Public Module InputFiles
 
-    Private ReadOnly PdfSearch As New EnumerationOptions() With {.MatchCasing = MatchCasing.CaseInsensitive}
-
-    ''' <summary>展開資料夾、只留下 PDF，並依年度數字排序（99 會排在 100 前面）</summary>
+    ''' <summary>展開資料夾、只留下 PDF 與 Word 檔，並依年度數字排序（99 會排在 100 前面）</summary>
     Public Function Collect(paths As IEnumerable(Of String)) As List(Of String)
         Dim files As New List(Of String)
         For Each p In paths
             If Directory.Exists(p) Then
-                files.AddRange(Directory.GetFiles(p, "*.pdf", PdfSearch))
-            ElseIf p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) Then
+                files.AddRange(FromFolder(p))
+            ElseIf IsSupported(p) Then
                 files.Add(p)
             End If
         Next
         Return files.Distinct().OrderBy(Function(f) SortKey(f), StringComparer.CurrentCulture).ToList()
+    End Function
+
+    ' 同一份試題同時有 PDF 和 Word 時只用 PDF，才不會重複輸出
+    Private Function FromFolder(folder As String) As IEnumerable(Of String)
+        Dim found = Directory.GetFiles(folder).Where(AddressOf IsSupported).ToList()
+        Dim pdfNames = found.Where(Function(f) Not WordConverter.IsWordFile(f)).
+            Select(Function(f) Path.GetFileNameWithoutExtension(f)).ToHashSet(StringComparer.OrdinalIgnoreCase)
+        Return found.Where(Function(f) Not WordConverter.IsWordFile(f) OrElse Not pdfNames.Contains(Path.GetFileNameWithoutExtension(f)))
+    End Function
+
+    Private Function IsSupported(filePath As String) As Boolean
+        ' ~$ 開頭的是 Word 開啟檔案時的暫存檔，._ 開頭的是 macOS 的附屬檔
+        Dim name = Path.GetFileName(filePath)
+        If name.StartsWith("~$") OrElse name.StartsWith("._") Then Return False
+        Return name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) OrElse WordConverter.IsWordFile(name)
     End Function
 
     Private Function SortKey(f As String) As String
@@ -49,7 +65,7 @@ Public Module PdfFiles
 
 End Module
 
-''' <summary>批次轉換多個 PDF（視窗與命令列共用）</summary>
+''' <summary>批次轉換多個 PDF 或 Word 檔（視窗與命令列共用）</summary>
 Public Class Converter
 
     Private ReadOnly _logText As New StringBuilder()
@@ -59,11 +75,12 @@ Public Class Converter
     ''' <summary>每完成一個檔案呼叫一次，傳入已完成的數量（可能在背景執行緒呼叫）</summary>
     Public Property FileCompleted As Action(Of Integer)
 
-    Public Async Function RunAsync(options As ConversionOptions) As Task(Of ConversionResult)
+    ''' <summary>取消時會在目前這一頁或這一題完成後停止，已輸出的圖片會保留</summary>
+    Public Async Function RunAsync(options As ConversionOptions, Optional token As CancellationToken = Nothing) As Task(Of ConversionResult)
         _logText.Clear()
         Dim files = options.Files
         If files.Count = 0 Then
-            AppendLog("沒有可轉換的 PDF 檔案。")
+            AppendLog("沒有可轉換的 PDF 或 Word 檔案。")
             Return New ConversionResult() With {.LogText = _logText.ToString()}
         End If
 
@@ -79,35 +96,45 @@ Public Class Converter
 
         Dim extractor As New QuestionExtractor() With {
             .Dpi = options.Dpi, .DumpOcr = options.DumpOcr, .Log = AddressOf AppendLog}
-        Dim ok = 0, done = 0, imageCount = 0
+        Dim ok = 0, done = 0, canceled = False
+        Dim outputs As New List(Of String)
 
-        For Each f In files
-            AppendLog($"【{Path.GetFileName(f)}】")
-            Dim outDir = outRoot
-            If options.SubFolder Then
-                Dim prefix = QuestionExtractor.GetPrefix(f)
-                Dim n As Integer
-                outDir = Path.Combine(outRoot, If(Integer.TryParse(prefix, n), prefix & "年", prefix))
-            End If
-            Try
-                ' 在背景執行緒處理，畫面才不會卡住
-                Dim outputs = Await Task.Run(Function() extractor.ProcessAsync(f, outDir)).ConfigureAwait(False)
-                imageCount += outputs.Count
-                ok += 1
-            Catch ex As Exception
-                AppendLog("  ✖ 失敗：" & FriendlyError(ex))
-            End Try
-            done += 1
-            FileCompleted?.Invoke(done)
-        Next
+        Using word As New WordConverter()
+            For Each f In files
+                AppendLog($"【{Path.GetFileName(f)}】")
+                Dim outDir = outRoot
+                If options.SubFolder Then
+                    Dim prefix = QuestionExtractor.GetPrefix(f)
+                    Dim n As Integer
+                    outDir = Path.Combine(outRoot, If(Integer.TryParse(prefix, n), prefix & "年", prefix))
+                End If
+                Try
+                    ' 在背景執行緒處理，畫面才不會卡住
+                    Await Task.Run(
+                        Async Function() As Task
+                            token.ThrowIfCancellationRequested()
+                            Dim pdf = If(WordConverter.IsWordFile(f), Await word.ToPdfAsync(f, AddressOf AppendLog, token), f)
+                            Await extractor.ProcessAsync(pdf, QuestionExtractor.GetPrefix(f), outDir, outputs, token)
+                        End Function).ConfigureAwait(False)
+                    ok += 1
+                Catch ex As OperationCanceledException When token.IsCancellationRequested
+                    canceled = True
+                    Exit For
+                Catch ex As Exception
+                    AppendLog("  ✖ 失敗：" & FriendlyError(ex))
+                End Try
+                done += 1
+                FileCompleted?.Invoke(done)
+            Next
+        End Using
 
         AppendLog("")
-        AppendLog($"完成：{ok}/{files.Count} 個 PDF，共輸出 {imageCount} 張圖片 → {outRoot}")
+        AppendLog($"{If(canceled, "已取消", "完成")}：{ok}/{files.Count} 個檔案，共輸出 {outputs.Count} 張圖片 → {outRoot}")
         Try
             File.WriteAllText(Path.Combine(outRoot, "轉換紀錄.txt"), _logText.ToString(), Encoding.UTF8)
         Catch
         End Try
-        Return New ConversionResult() With {.Success = ok = files.Count, .LogText = _logText.ToString()}
+        Return New ConversionResult() With {.Success = ok = files.Count, .Canceled = canceled, .LogText = _logText.ToString()}
     End Function
 
     Private Sub AppendLog(msg As String)

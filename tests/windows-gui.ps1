@@ -55,24 +55,7 @@ try {
     Write-Host "✔ 檢查更新：$($version.Current.Name) $($banner.Current.Name)"
     if ($version.Current.Name -like '*無法檢查*') { Write-Host '::warning::這次無法連到 GitHub 查詢版本' }
 
-    # 按下後會等到對話框關閉才返回，所以用另一個執行緒按
-    $button = Find $window 'btnAddFiles'
-    $job = Start-ThreadJob { $b = $using:button; $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-    Wait-For '檔案對話框' {
-        $A::RootElement.FindAll($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($A::ClassNameProperty, '#32770')) |
-            Where-Object { $_.Current.ProcessId -eq $process.Id } | Select-Object -First 1
-    } | Out-Null
-    # 對話框開啟時游標就在檔名欄位，直接貼上路徑再按 Enter
-    # （PowerShell 7 的 UI Automation 認不出傳統對話框裡的輸入框，所以不從那裡找）
-    Start-Sleep 2
-    Set-Clipboard $pdfPath
-    [System.Windows.Forms.SendKeys]::SendWait('^v')
-    Start-Sleep 1
-    Save-Screen '2_選擇檔案'
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    Wait-For '清單中的 PDF' {
-        $window.FindFirst($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($A::NameProperty, $pdfPath))
-    } | Out-Null
+    Add-WithDialog $window @($pdfPath)
     Write-Host '✔ 已用檔案對話框加入 PDF'
 
     (Value (Find $window 'txtOut')).SetValue($folder)

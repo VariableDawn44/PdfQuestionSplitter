@@ -1,5 +1,6 @@
 # 用命令列轉換範例試題，檢查題數、題目名稱與圖片高度
 # 200_sample.pdf 有內建文字（題目名稱必須完全正確）；201_scan.pdf 只有圖片，會用到 OCR
+# 202_word.docx 會先用 LibreOffice 轉成 PDF，排版隨字型而不同，所以不檢查高度
 param([string]$App, [string]$Out, [string]$Pdf = '200_sample.pdf')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -8,6 +9,7 @@ Add-Type -AssemblyName System.Drawing
 $source = Join-Path $PSScriptRoot $Pdf
 $prefix = $Pdf.Substring(0, 3)
 $scan = $Pdf -like '*scan*'
+$word = $Pdf -like '*.docx'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 
@@ -34,7 +36,7 @@ for ($i = 0; $i -lt $expected.Count; $i++) {
     $bitmap = [System.Drawing.Image]::FromFile($file.FullName)
     $height = $bitmap.Height
     $bitmap.Dispose()
-    $ok = [Math]::Abs($height - $want.Height) -le 10
+    $ok = $word -or [Math]::Abs($height - $want.Height) -le 10
     if (-not $ok) { $failed = $true }
     Write-Host "$(if ($ok) { '✔' } else { '✖' }) $($file.Name)：高 $height（應為 $($want.Height)）"
     if ($file.BaseName -ne "${prefix}_Q$($i + 1)_$($want.Title)") {

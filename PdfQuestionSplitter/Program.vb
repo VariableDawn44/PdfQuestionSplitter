@@ -1,4 +1,5 @@
 Imports System.IO
+Imports System.Threading
 Imports Avalonia
 
 ''' <summary>
@@ -52,14 +53,26 @@ Public Module Program
         If options.OutputRoot = "" OrElse inputs.Count = 0 Then Return Nothing
 
         options.Dpi = Math.Max(ConversionOptions.MinDpi, Math.Min(ConversionOptions.MaxDpi, options.Dpi))
-        options.Files = PdfFiles.Collect(inputs)
+        options.Files = InputFiles.Collect(inputs)
         Return options
     End Function
 
     Private Function RunBatch(options As ConversionOptions) As Integer
         Dim converter As New Converter() With {.Log = Sub(msg) Console.WriteLine(msg)}
-        Dim result = converter.RunAsync(options).GetAwaiter().GetResult()
+        Dim result As ConversionResult
+        Using cancel As New CancellationTokenSource()
+            ' 按 Ctrl+C 時先停止轉換並清掉暫存檔，再結束
+            Dim stopHandler As ConsoleCancelEventHandler =
+                Sub(sender, e)
+                    e.Cancel = True
+                    cancel.Cancel()
+                End Sub
+            AddHandler Console.CancelKeyPress, stopHandler
+            result = converter.RunAsync(options, cancel.Token).GetAwaiter().GetResult()
+            RemoveHandler Console.CancelKeyPress, stopHandler
+        End Using
         If result.Success Then Return 0
+        If result.Canceled Then Return 1
 
         ' 失敗時（例如輸出資料夾無法建立）把紀錄寫到程式旁邊，方便查看
         Try

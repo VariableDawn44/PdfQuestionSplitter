@@ -64,6 +64,26 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./tests/windows-settings.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-settings
 
+      - name: 視窗測試（取消轉換）
+        if: ${{ !cancelled() }}
+        run: ./tests/windows-cancel.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-cancel
+
+      - name: 命令列測試（Word，沒有安裝轉檔程式）
+        if: ${{ !cancelled() }}
+        run: |
+          app/PdfQuestionSplitter.exe --out result/word-none tests/202_word.docx | Tee-Object -Variable log
+          if ($LASTEXITCODE -ne 1 -or "$log" -notlike '*需要安裝 Microsoft Word 或 LibreOffice*') { throw '沒有提示要安裝轉檔程式' }
+          exit 0
+
+      - name: 安裝 LibreOffice
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: choco install libreoffice-fresh -y --no-progress
+
+      - name: 命令列測試（Word，LibreOffice）
+        if: ${{ !cancelled() }}
+        run: ./tests/windows-cli.ps1 -App app/PdfQuestionSplitter.exe -Out result/cli-word -Pdf 202_word.docx
+
       - name: 安裝中文(繁體，台灣) OCR
         if: ${{ !cancelled() }}
         timeout-minutes: 25
