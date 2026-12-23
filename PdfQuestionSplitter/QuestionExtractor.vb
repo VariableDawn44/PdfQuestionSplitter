@@ -16,6 +16,7 @@ Public Class QuestionExtractor
         Public Width As Integer
         Public Height As Integer
         Public Lines As New List(Of OcrTextLine)
+        Public FooterTop As Integer     ' 頁尾頁碼的上緣（由各頁位置判斷），沒有時是頁高
         Public ContentTop As Integer    ' 扣除頁首頁碼後的內容上緣
         Public ContentBottom As Integer ' 扣除頁尾頁碼後的內容下緣
     End Class
@@ -160,7 +161,73 @@ Public Class QuestionExtractor
             Next
             Throw
         End Try
+        FindFooterNumbers(pages)
         Return pages
+    End Function
+
+    ''' <summary>
+    ''' 用位置找出頁尾的頁碼（小字的頁碼 OCR 常常認不出來）：每頁最下面的內容如果只有數字大小、
+    ''' 與上方內容分開，而且至少半數頁面都出現在相同的左右位置，就當作頁碼。
+    ''' </summary>
+    Private Sub FindFooterNumbers(pages As List(Of PageData))
+        For Each pd In pages
+            pd.FooterTop = pd.Height
+        Next
+        Dim marks = pages.Select(Function(pd) LowestMark(pd, Dpi * 0.12)).ToList()
+        Dim numbers = marks.Where(Function(m) m.HasValue AndAlso IsCommon(m.Value, marks)).Select(Function(m) m.Value).ToList()
+        If numbers.Count = 0 Then Return
+
+        For i = 0 To pages.Count - 1
+            Dim m = marks(i)
+            ' 已確定這份試題有頁碼，頁碼緊貼上方圖片的頁面也要找出來
+            If Not m.HasValue Then m = LowestMark(pages(i), Dpi * 0.02)
+            If m.HasValue AndAlso numbers.Any(Function(n) IsSimilar(n, m.Value)) Then pages(i).FooterTop = m.Value.Top
+        Next
+    End Sub
+
+    Private Function IsCommon(mark As SKRectI, marks As List(Of SKRectI?)) As Boolean
+        Dim count = marks.Where(Function(o) o.HasValue AndAlso IsSimilar(o.Value, mark)).Count()
+        Return count >= 3 AndAlso count * 2 >= marks.Count
+    End Function
+
+    ''' <summary>大小與左右位置是否相同（掃描時會上下移動，所以不比較高低）</summary>
+    Private Function IsSimilar(a As SKRectI, b As SKRectI) As Boolean
+        Return Math.Abs(a.MidX - b.MidX) <= Dpi * 0.15 AndAlso Math.Abs(a.Height - b.Height) <= Dpi * 0.04
+    End Function
+
+    ''' <summary>一頁最下面的內容；大小或位置不像頁碼，或上方 minGap 內還有內容時，傳回 Nothing</summary>
+    Private Function LowestMark(pd As PageData, minGap As Double) As SKRectI?
+        Dim speck = Dpi * 0.035
+        Dim edge = CInt(pd.Width * 0.04)   ' 掃描時左右邊緣常有黑線，不列入
+        Dim mark As SKRectI? = Nothing
+        Dim band As SKRectI? = Nothing     ' 目前這一段連續有內容的列
+        For y = pd.Height - 1 To CInt(pd.Height * 0.7) Step -1
+            Dim left = -1, right = -1
+            For x = edge To pd.Width - edge - 1
+                If pd.Gray(y * pd.Width + x) < InkThreshold Then
+                    If left < 0 Then left = x
+                    right = x
+                End If
+            Next
+            If left >= 0 Then
+                band = If(band.HasValue,
+                    New SKRectI(Math.Min(band.Value.Left, left), y, Math.Max(band.Value.Right, right + 1), band.Value.Bottom),
+                    New SKRectI(left, y, right + 1, y + 1))
+                Dim isSpeck = band.Value.Width < speck AndAlso band.Value.Height < speck
+                ' 頁碼上方太近的地方還有內容，表示它是題目的一部分
+                If mark.HasValue AndAlso Not isSpeck Then Return Nothing
+            ElseIf band.HasValue Then
+                Dim b = band.Value
+                band = Nothing
+                If Not mark.HasValue AndAlso (b.Width >= speck OrElse b.Height >= speck) Then
+                    If b.Height < Dpi * 0.05 OrElse b.Height > Dpi * 0.16 OrElse b.Width > Dpi * 0.4 OrElse
+                       b.Left < pd.Width * 0.35 OrElse b.Top < pd.Height * 0.75 Then Return Nothing
+                    mark = b
+                End If
+            End If
+            If mark.HasValue AndAlso mark.Value.Top - y > minGap Then Return mark
+        Next
+        Return Nothing
     End Function
 
     ''' <summary>
@@ -233,12 +300,12 @@ Public Class QuestionExtractor
     ''' </summary>
     Private Shared Sub FindPageNumberArea(pd As PageData)
         pd.ContentTop = 0
-        pd.ContentBottom = pd.Height
+        pd.ContentBottom = If(pd.FooterTop < pd.Height, pd.FooterTop - 2, pd.Height)
         If pd.Lines.Count = 0 Then Return
 
         Dim first = pd.Lines.OrderBy(Function(x) x.Top).First()
         Dim last = pd.Lines.OrderBy(Function(x) x.Bottom).Last()
-        If last.Top > pd.Height * 0.88 AndAlso IsPageNumber(last, pd) Then pd.ContentBottom = last.Top - 2
+        If last.Top > pd.Height * 0.88 AndAlso IsPageNumber(last, pd) Then pd.ContentBottom = Math.Min(pd.ContentBottom, last.Top - 2)
         If first.Bottom < pd.Height * 0.08 AndAlso IsPageNumber(first, pd) Then pd.ContentTop = first.Bottom + 2
     End Sub
 

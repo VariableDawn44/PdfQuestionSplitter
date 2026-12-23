@@ -2,6 +2,7 @@ name: Windows 測試
 
 on:
   push:
+    branches: ['**']   # 不含版本標籤，發布時由 release 事件測試
     paths-ignore: ['**.md']
   release:
     types: [published]
