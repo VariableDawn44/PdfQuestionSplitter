@@ -9,6 +9,17 @@
   <Panel Margin="16">
   <DockPanel x:Name="pnlHome">
 
+    <!-- 還沒選擇過要不要自動檢查更新時顯示；兩個按鈕刻意使用相同樣式 -->
+    <Border x:Name="pnlAskUpdate" DockPanel.Dock="Top" IsVisible="False" Margin="0,0,0,12" Padding="12,6" CornerRadius="4"
+            BorderThickness="1" BorderBrush="{DynamicResource TextControlBorderBrush}">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap"
+                   Text="要在開啟程式時自動檢查更新嗎？GitHub 會收到你的 IP 位址與程式版本，之後可在設定中更改。" />
+        <Button x:Name="btnAskYes" Grid.Column="1" Content="自動檢查" />
+        <Button x:Name="btnAskNo" Grid.Column="2" Content="不要" />
+      </Grid>
+    </Border>
+
     <!-- 有新版本時才顯示 -->
     <Border x:Name="pnlUpdate" DockPanel.Dock="Top" IsVisible="False" Margin="0,0,0,12" Padding="12,6" CornerRadius="4"
             BorderThickness="1" BorderBrush="{DynamicResource SystemAccentColor}">

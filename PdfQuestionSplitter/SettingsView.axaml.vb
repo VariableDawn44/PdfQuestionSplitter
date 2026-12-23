@@ -94,6 +94,14 @@ Public Class SettingsView
         btnGetUpdate.IsVisible = hasUpdate
     End Sub
 
+    ''' <summary>記錄使用者的選擇，之後不再詢問</summary>
+    Public Sub SetAutoCheckUpdate(enabled As Boolean)
+        _settings.AutoCheckUpdate = enabled
+        _settings.AutoCheckUpdateAsked = True
+        ShowSettings(_settings)
+        Commit(NameOf(AppSettings.AutoCheckUpdate))
+    End Sub
+
     Private Sub Commit(setting As String)
         lblSaveError.IsVisible = Not _settings.Save()
         RaiseEvent Changed(setting)
@@ -124,8 +132,7 @@ Public Class SettingsView
             _settings.SubFolder = checked
             Commit(NameOf(AppSettings.SubFolder))
         Else
-            _settings.AutoCheckUpdate = checked
-            Commit(NameOf(AppSettings.AutoCheckUpdate))
+            SetAutoCheckUpdate(checked)
         End If
     End Sub
 

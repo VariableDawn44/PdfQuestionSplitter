@@ -25,10 +25,13 @@ Public Class MainWindow
     Private WithEvents btnDownload As Button
     Private WithEvents btnDismiss As Button
     Private WithEvents btnCheckUpdate As Button
+    Private WithEvents btnAskYes As Button
+    Private WithEvents btnAskNo As Button
     Private WithEvents btnSettings As Button
     Private WithEvents viewSettings As SettingsView
     Private ReadOnly pnlHome As Panel
     Private ReadOnly pnlUpdate As Border
+    Private ReadOnly pnlAskUpdate As Border
     Private ReadOnly lblUpdate As TextBlock
     Private ReadOnly lblVersion As TextBlock
     Private WithEvents scroll As ScrollViewer
@@ -66,6 +69,9 @@ Public Class MainWindow
         viewSettings = Me.FindControl(Of SettingsView)("viewSettings")
         pnlHome = Me.FindControl(Of Panel)("pnlHome")
         pnlUpdate = Me.FindControl(Of Border)("pnlUpdate")
+        pnlAskUpdate = Me.FindControl(Of Border)("pnlAskUpdate")
+        btnAskYes = Me.FindControl(Of Button)("btnAskYes")
+        btnAskNo = Me.FindControl(Of Button)("btnAskNo")
         lblUpdate = Me.FindControl(Of TextBlock)("lblUpdate")
         lblVersion = Me.FindControl(Of TextBlock)("lblVersion")
         pnlFileButtons = Me.FindControl(Of UniformGrid)("pnlFileButtons")
@@ -170,6 +176,7 @@ Public Class MainWindow
         If all OrElse setting = NameOf(AppSettings.OutputFolder) Then txtOut.Text = _settings.OutputFolder
         If all OrElse setting = NameOf(AppSettings.Dpi) Then numDpi.Value = _settings.Dpi
         If all OrElse setting = NameOf(AppSettings.SubFolder) Then chkSubFolder.IsChecked = _settings.SubFolder
+        If all OrElse setting = NameOf(AppSettings.AutoCheckUpdate) Then pnlAskUpdate.IsVisible = Not _settings.AutoCheckUpdateAsked
     End Sub
 
     Private Sub RestoreWindowSize()
@@ -187,10 +194,19 @@ Public Class MainWindow
 
     ' ===== 檢查更新 =====
 
-    ' 開啟程式時自動檢查；沒有網路等失敗情況不打擾使用者
+    ' 使用者同意後，開啟程式時才會自動檢查；沒有網路等失敗情況不打擾使用者
     Private Async Sub MainWindow_Opened(sender As Object, e As EventArgs) Handles Me.Opened
         FitToScreen()
         If _settings.AutoCheckUpdate Then Await CheckUpdateAsync(manual:=False)
+    End Sub
+
+    Private Async Sub btnAskYes_Click(sender As Object, e As RoutedEventArgs) Handles btnAskYes.Click
+        viewSettings.SetAutoCheckUpdate(True)
+        Await CheckUpdateAsync(manual:=True)
+    End Sub
+
+    Private Sub btnAskNo_Click(sender As Object, e As RoutedEventArgs) Handles btnAskNo.Click
+        viewSettings.SetAutoCheckUpdate(False)
     End Sub
 
     Private Async Sub btnCheckUpdate_Click(sender As Object, e As RoutedEventArgs) Handles btnCheckUpdate.Click

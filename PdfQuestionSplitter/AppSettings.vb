@@ -12,7 +12,11 @@ Public Class AppSettings
     Public Property Dpi As Integer = 150
     Public Property SubFolder As Boolean = True
     Public Property OpenFolderWhenDone As Boolean = False
-    Public Property AutoCheckUpdate As Boolean = True
+
+    ''' <summary>開啟程式時自動檢查更新。會連線到 GitHub，所以要使用者同意才開啟。</summary>
+    Public Property AutoCheckUpdate As Boolean = False
+    ''' <summary>使用者是否已經選擇過要不要自動檢查更新</summary>
+    Public Property AutoCheckUpdateAsked As Boolean = False
 
     Public Property RememberWindowSize As Boolean = False
     ''' <summary>上次關閉時的視窗大小，0 表示沒有記錄</summary>
@@ -40,6 +44,8 @@ Public Class AppSettings
                 Dim loaded = If(JsonSerializer.Deserialize(Of AppSettings)(File.ReadAllText(FilePath)), New AppSettings())
                 loaded.OutputFolder = If(loaded.OutputFolder, "")
                 loaded.Dpi = Math.Clamp(loaded.Dpi, 100, 300)
+                ' v2.4.0 預設為開啟，不代表使用者同意過
+                If Not loaded.AutoCheckUpdateAsked Then loaded.AutoCheckUpdate = False
                 Return loaded
             End If
         Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException OrElse TypeOf ex Is JsonException

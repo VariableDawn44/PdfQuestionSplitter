@@ -99,7 +99,7 @@
               <Button x:Name="btnGetUpdate" Classes="accent" Content="前往下載" IsVisible="False" />
             </StackPanel>
             <CheckBox x:Name="chkAutoUpdate" Content="開啟程式時自動檢查更新" Margin="0,8,0,0" />
-            <TextBlock Classes="hint" Text="只會向 GitHub 查詢版本，不會自動下載或安裝。" />
+            <TextBlock Classes="hint" TextWrapping="Wrap" Text="只會向 GitHub 查詢版本，不會自動下載或安裝。GitHub 會收到 IP 位址與程式版本。" />
           </StackPanel>
         </ScrollViewer>
       </TabItem>

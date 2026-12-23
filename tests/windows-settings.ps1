@@ -55,6 +55,13 @@ $process = Start-Process $exe -PassThru
 try {
     $window = Get-MainWindow
     Start-Sleep 3
+    if (-not (Find $window 'btnAskNo')) { throw '第一次開啟沒有詢問是否自動檢查更新' }
+    if ((Find $window 'lblVersion').Current.Name -like '*（*') { throw '同意之前就檢查了更新' }
+    Click-On (Find $window 'btnAskNo')
+    Assert-Saved 'AutoCheckUpdateAsked' $true
+    Assert-Saved 'AutoCheckUpdate' $false
+    if (Find $window 'btnAskNo') { throw '選擇後仍顯示詢問' }
+    Write-Host '✔ 第一次開啟先詢問，選擇後不再顯示'
     Click-On (Find $window 'btnSettings')
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
     Start-Sleep -Milliseconds 700
@@ -77,6 +84,7 @@ try {
     $window = Get-MainWindow
     Start-Sleep 3
     Save-Screen '重新開啟'
+    if (Find $window 'btnAskNo') { throw '重新開啟後又詢問一次' }
     Assert-Background '202020' '重新開啟後仍是深色'
     if (Is-Checked 'chkSubFolder') { throw '重新開啟後沒有沿用預設值' }
     Write-Host '✔ 重新開啟後沿用預設值'

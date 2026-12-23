@@ -7,19 +7,21 @@
 ## 重點
 
 - PDF、圖片與辨識出的文字都只在你的電腦上處理，本程式不會上傳。
-- 本程式唯一會自動進行的連線，是向 GitHub 查詢最新版本，可以關閉。
+- 只有在你同意後，本程式才會自動連線到 GitHub 查詢最新版本，隨時可以關閉。
 - 開發者沒有架設伺服器，不會收到你的 IP 位址、檔案或使用紀錄。
 
 ## 檢查更新
 
-開啟視窗時（或按「檢查更新」時），本程式會連線到 `api.github.com` 讀取最新的版本號。GitHub 會收到：
+第一次開啟時，本程式會詢問是否要自動檢查更新；選擇之前不會自動連線。同意後，每次開啟視窗時會連線到 `api.github.com` 讀取最新的版本號。不論是否同意，你都可以按「檢查更新」手動查詢。
+
+每次查詢時，GitHub 會收到：
 
 - 你的 IP 位址與連線時間（任何網路連線都會有）
 - 本程式的名稱與版本，例如 `PdfQuestionSplitter/2.4.0`
 
 不會傳送檔名、檔案內容、設定、帳號或裝置識別碼。用途只有判斷是否有新版本。GitHub 可能在美國及其他國家處理這些資料，保存期間與你的權利請見 [GitHub 隱私權聲明](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)。
 
-**如何關閉：**「設定 → 更新」取消勾選「開啟程式時自動檢查更新」。關閉後不影響其他功能。命令列模式不會檢查更新。
+**如何更改：**在「設定 → 更新」勾選或取消「開啟程式時自動檢查更新」。關閉後不影響其他功能。按「還原所有預設值」會關閉自動檢查，並重新詢問。命令列模式不會檢查更新。
 
 按下「前往下載」、「GitHub 專案頁面」或「回報問題」時，會用你的瀏覽器開啟 GitHub 網站，之後適用 GitHub 的隱私權聲明。
 
@@ -68,10 +70,10 @@ PdfQuestionSplitter is developed by GitHub user [VariableDawn44](https://github.
 **Summary**
 
 - PDFs, images and recognised text are processed only on your computer. The app does not upload them.
-- The only connection the app makes on its own is a version check with GitHub, which you can turn off.
+- The app checks GitHub for new versions automatically only if you agree, and you can turn this off at any time.
 - The developer runs no server and does not receive your IP address, files or usage records.
 
-**Update check.** When the window opens, or when you press the check button, the app contacts `api.github.com` to read the latest version number. GitHub receives your IP address, the time of the request, and the app's name and version (for example `PdfQuestionSplitter/2.4.0`). No file names, file contents, settings, account or device identifiers are sent. The only purpose is to tell you whether a newer version exists. GitHub may process this data in the United States and other countries; for retention and your rights, see the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). To turn it off, open 設定 (Settings) → 更新 (Updates) and clear 開啟程式時自動檢查更新. Everything else keeps working. Command-line mode never checks for updates. Download, project page and report buttons open GitHub in your browser.
+**Update check.** On first launch the app asks whether to check for updates automatically; it makes no automatic connection until you choose. If you agree, it contacts `api.github.com` to read the latest version number each time the window opens. You can also check manually at any time. On each check, GitHub receives your IP address, the time of the request, and the app's name and version (for example `PdfQuestionSplitter/2.4.0`). No file names, file contents, settings, account or device identifiers are sent. The only purpose is to tell you whether a newer version exists. GitHub may process this data in the United States and other countries; for retention and your rights, see the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). To turn it off, open 設定 (Settings) → 更新 (Updates) and clear 開啟程式時自動檢查更新. Everything else keeps working. Command-line mode never checks for updates. Download, project page and report buttons open GitHub in your browser.
 
 **Data on your computer.** Settings are stored in `%APPDATA%\PdfQuestionSplitter` (Windows) or `~/Library/Application Support/PdfQuestionSplitter` (macOS). Images and a log (`轉換紀錄.txt`, containing PDF file names and the output path) are written to the output folder you choose. `--dump` also writes the recognised text there. If command-line mode fails, a log is written next to the program. Paths may contain your user name, so check a log before sharing it. Deleting these files removes the data; removing the app does not delete them.
 
