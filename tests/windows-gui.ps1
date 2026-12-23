@@ -60,11 +60,8 @@ try {
             Where-Object { $_.Current.ProcessId -eq $process.Id } | Select-Object -First 1
     } | Out-Null
     # 對話框開啟時游標就在檔名欄位，直接貼上路徑再按 Enter
-    Wait-For '檔名欄位取得焦點' {
-        $focused = $A::FocusedElement
-        $focused -and $focused.Current.ProcessId -eq $process.Id -and
-            $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
-    } | Out-Null
+    # （PowerShell 7 的 UI Automation 認不出傳統對話框裡的輸入框，所以不從那裡找）
+    Start-Sleep 2
     Set-Clipboard $pdf
     [System.Windows.Forms.SendKeys]::SendWait('^v')
     Start-Sleep 1
