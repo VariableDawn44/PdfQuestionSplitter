@@ -1,0 +1,122 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PdfQuestionSplitter.SettingsView">
+  <UserControl.Styles>
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="Padding" Value="14,0" />
+    </Style>
+    <Style Selector="TabControl[TabStripPlacement=Left] > TabItem">
+      <Setter Property="MinWidth" Value="120" />
+    </Style>
+    <Style Selector="StackPanel.page">
+      <Setter Property="Spacing" Value="10" />
+      <Setter Property="Margin" Value="8,6,18,12" />
+    </Style>
+    <Style Selector="TextBlock.title">
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+    <Style Selector="TextBlock.group">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,8,0,0" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="Opacity" Value="0.7" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" HorizontalSpacing="12">
+      <Button x:Name="btnBack" Content="← 返回" />
+      <TextBlock Text="設定" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+    </DockPanel>
+    <TextBlock x:Name="lblSaveError" DockPanel.Dock="Bottom" IsVisible="False" Margin="0,8,0,0" TextWrapping="Wrap"
+               Foreground="{DynamicResource SystemErrorTextColor}"
+               Text="設定無法儲存，這次的變更在關閉程式後不會保留。" />
+
+    <TabControl x:Name="tabs" TabStripPlacement="Left" Padding="8,0,0,0">
+
+      <TabItem x:Name="tabGeneral" Header="一般">
+        <ScrollViewer AllowAutoHide="False">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="一般" />
+            <CheckBox x:Name="chkRememberSize" Content="記住視窗大小" />
+            <TextBlock Classes="hint" Text="下次開啟時使用關閉前的視窗大小。" />
+            <CheckBox x:Name="chkOpenWhenDone" Content="轉換完成後開啟輸出資料夾" />
+            <TextBlock Classes="group" Text="還原" />
+            <Button x:Name="btnReset" Content="還原所有預設值" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem x:Name="tabAppearance" Header="外觀">
+        <ScrollViewer AllowAutoHide="False">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="外觀" />
+            <TextBlock Text="主題" FontWeight="SemiBold" />
+            <RadioButton x:Name="optSystem" GroupName="theme" Content="跟隨系統" />
+            <RadioButton x:Name="optLight" GroupName="theme" Content="淺色" />
+            <RadioButton x:Name="optDark" GroupName="theme" Content="深色" />
+            <TextBlock Classes="hint" Text="只影響程式視窗，輸出的圖片不會改變。" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem x:Name="tabOutput" Header="輸出">
+        <ScrollViewer AllowAutoHide="False">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="輸出" />
+            <TextBlock Classes="hint" Text="開啟程式時使用的預設值，轉換前仍可在主畫面修改。" />
+            <TextBlock Classes="group" Text="預設輸出資料夾" />
+            <TextBox x:Name="txtDefaultOut" IsReadOnly="True" PlaceholderText="未設定" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button x:Name="btnBrowseDefault" Content="選擇資料夾…" />
+              <Button x:Name="btnClearDefault" Content="清除" />
+            </StackPanel>
+            <TextBlock Classes="group" Text="解析度 (DPI)" />
+            <NumericUpDown x:Name="numDefaultDpi" Minimum="100" Maximum="300" Increment="50" FormatString="0"
+                           Width="130" HorizontalAlignment="Left" />
+            <TextBlock Classes="hint" Text="數字越大越清楚，檔案也越大。" />
+            <TextBlock Classes="group" Text="資料夾" />
+            <CheckBox x:Name="chkDefaultSubFolder" Content="每個 PDF 各建一個子資料夾" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem x:Name="tabUpdate" Header="更新">
+        <ScrollViewer AllowAutoHide="False">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="更新" />
+            <TextBlock x:Name="lblUpdateStatus" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button x:Name="btnCheckNow" Content="立即檢查" />
+              <Button x:Name="btnGetUpdate" Classes="accent" Content="前往下載" IsVisible="False" />
+            </StackPanel>
+            <CheckBox x:Name="chkAutoUpdate" Content="開啟程式時自動檢查更新" Margin="0,8,0,0" />
+            <TextBlock Classes="hint" Text="只會向 GitHub 查詢版本，不會自動下載或安裝。" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem x:Name="tabAbout" Header="關於">
+        <ScrollViewer AllowAutoHide="False">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="術科題目轉圖片" />
+            <TextBlock x:Name="lblAboutVersion" />
+            <TextBlock TextWrapping="Wrap" Text="把工科技藝競賽的術科 PDF 依題目切割，每題輸出一張長圖片。" />
+            <TextBlock Classes="hint" Text="所有轉換都在這台電腦上進行，不會上傳 PDF。" />
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+              <Button x:Name="btnWebsite" Content="GitHub 專案頁面" />
+              <Button x:Name="btnReport" Content="回報問題" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

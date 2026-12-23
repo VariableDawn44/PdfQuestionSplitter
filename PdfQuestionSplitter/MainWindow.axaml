@@ -1,11 +1,13 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:PdfQuestionSplitter"
         x:Class="PdfQuestionSplitter.MainWindow"
         Title="術科題目轉圖片"
         Width="780" Height="690" MinWidth="400" MinHeight="320"
         FontFamily="Microsoft JhengHei UI, PingFang TC, Noto Sans CJK TC, $Default"
         WindowStartupLocation="CenterScreen">
-  <DockPanel Margin="16">
+  <Panel Margin="16">
+  <DockPanel x:Name="pnlHome">
 
     <!-- 有新版本時才顯示 -->
     <Border x:Name="pnlUpdate" DockPanel.Dock="Top" IsVisible="False" Margin="0,0,0,12" Padding="12,6" CornerRadius="4"
@@ -20,17 +22,7 @@
     <Grid DockPanel.Dock="Bottom" Margin="0,10,0,0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
       <TextBlock x:Name="lblVersion" VerticalAlignment="Center" Opacity="0.7" />
       <Button x:Name="btnCheckUpdate" Grid.Column="1" Content="檢查更新" />
-      <Button x:Name="btnSettings" Grid.Column="2" Content="設定">
-        <Button.Flyout>
-          <MenuFlyout Placement="TopEdgeAlignedRight">
-            <MenuItem x:Name="mnuTheme" Header="外觀">
-              <MenuItem x:Name="mnuThemeSystem" Header="跟隨系統" ToggleType="Radio" GroupName="theme" Tag="System" />
-              <MenuItem x:Name="mnuThemeLight" Header="淺色" ToggleType="Radio" GroupName="theme" Tag="Light" />
-              <MenuItem x:Name="mnuThemeDark" Header="深色" ToggleType="Radio" GroupName="theme" Tag="Dark" />
-            </MenuItem>
-          </MenuFlyout>
-        </Button.Flyout>
-      </Button>
+      <Button x:Name="btnSettings" Grid.Column="2" Content="設定" />
     </Grid>
 
     <!-- 視窗太矮時捲動；內容高度與窄視窗的排列方式由 scroll_SizeChanged 決定 -->
@@ -76,4 +68,8 @@
     </Grid>
     </ScrollViewer>
   </DockPanel>
+
+  <!-- 設定頁面，按「設定」時取代主畫面 -->
+  <local:SettingsView x:Name="viewSettings" IsVisible="False" />
+  </Panel>
 </Window>

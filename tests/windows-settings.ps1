@@ -1,4 +1,4 @@
-# 用滑鼠操作「設定 → 外觀」：切成深色 → 重新開啟仍是深色 → 切成淺色 → 改回跟隨系統
+# 用滑鼠操作設定頁面：切成深色、改預設值 → 重新開啟後沿用 → 切成淺色 → 還原預設值
 param([string]$App, [string]$Out)
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/windows-common.ps1
@@ -18,21 +18,21 @@ function Click-On($Element) {
     [Native.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 700
 }
-# 選單是另一個視窗，所以從桌面往下找
-function Find-Menu([string]$Id) {
-    Wait-For "選單項目 $Id" {
-        $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.PropertyCondition]::new($A::ProcessIdProperty, $process.Id)) |
-            ForEach-Object { Find $_ $Id } | Select-Object -First 1
-    }
+function Open-Page([string]$Tab) {
+    if (-not (Find $window 'btnBack')) { Click-On (Find $window 'btnSettings') }
+    Click-On (Wait-For "設定分類 $Tab" { Find $window "tab$Tab" })
+}
+function Assert-Saved([string]$Name, $Expected) {
+    $saved = (Get-Content $settings -Raw | ConvertFrom-Json).$Name
+    if ($saved -ne $Expected) { throw "設定檔的 $Name 是 $saved（應為 $Expected）" }
 }
 function Select-Theme([string]$Name) {
-    Click-On (Find $window 'btnSettings')
-    Click-On (Find-Menu 'mnuTheme')
-    $item = Find-Menu "mnuTheme$Name"
-    Save-Screen "選單_$Name"
-    Click-On $item
-    $saved = (Get-Content $settings -Raw | ConvertFrom-Json).Theme
-    if ($saved -ne $Name) { throw "設定檔存的是 $saved（應為 $Name）" }
+    Open-Page 'Appearance'
+    Click-On (Find $window "opt$Name")
+    Assert-Saved 'Theme' $Name
+}
+function Is-Checked([string]$Id) {
+    (Find $window $Id).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On'
 }
 # 視窗左側空白處的顏色
 function Assert-Background([string]$Color, [string]$What) {
@@ -57,6 +57,15 @@ try {
     Start-Sleep 3
     Select-Theme 'Dark'
     Assert-Background '202020' '切成深色'
+    foreach ($tab in 'General', 'Appearance', 'Update', 'About', 'Output') {
+        Open-Page $tab
+        Save-Screen "設定_$tab"
+    }
+    Click-On (Find $window 'chkDefaultSubFolder')
+    Assert-Saved 'SubFolder' $false
+    Click-On (Find $window 'btnBack')
+    if (Is-Checked 'chkSubFolder') { throw '預設值沒有套用到主畫面' }
+    Write-Host '✔ 預設值已套用到主畫面'
     Close-App
 
     $process = Start-Process $exe -PassThru
@@ -64,10 +73,15 @@ try {
     Start-Sleep 3
     Save-Screen '重新開啟'
     Assert-Background '202020' '重新開啟後仍是深色'
+    if (Is-Checked 'chkSubFolder') { throw '重新開啟後沒有沿用預設值' }
+    Write-Host '✔ 重新開啟後沿用預設值'
     Select-Theme 'Light'
     Assert-Background 'ffffff' '切成淺色'
-    Select-Theme 'System'
-    Write-Host '✔ 改回跟隨系統'
+    Open-Page 'General'
+    Click-On (Find $window 'btnReset')
+    Assert-Saved 'Theme' 'System'
+    Assert-Saved 'SubFolder' $true
+    Write-Host '✔ 還原所有預設值'
     Close-App
 }
 catch {

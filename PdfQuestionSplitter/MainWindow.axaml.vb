@@ -25,9 +25,9 @@ Public Class MainWindow
     Private WithEvents btnDownload As Button
     Private WithEvents btnDismiss As Button
     Private WithEvents btnCheckUpdate As Button
-    Private WithEvents mnuThemeSystem As MenuItem
-    Private WithEvents mnuThemeLight As MenuItem
-    Private WithEvents mnuThemeDark As MenuItem
+    Private WithEvents btnSettings As Button
+    Private WithEvents viewSettings As SettingsView
+    Private ReadOnly pnlHome As Panel
     Private ReadOnly pnlUpdate As Border
     Private ReadOnly lblUpdate As TextBlock
     Private ReadOnly lblVersion As TextBlock
@@ -62,9 +62,9 @@ Public Class MainWindow
         btnDownload = Me.FindControl(Of Button)("btnDownload")
         btnDismiss = Me.FindControl(Of Button)("btnDismiss")
         btnCheckUpdate = Me.FindControl(Of Button)("btnCheckUpdate")
-        mnuThemeSystem = Me.FindControl(Of MenuItem)("mnuThemeSystem")
-        mnuThemeLight = Me.FindControl(Of MenuItem)("mnuThemeLight")
-        mnuThemeDark = Me.FindControl(Of MenuItem)("mnuThemeDark")
+        btnSettings = Me.FindControl(Of Button)("btnSettings")
+        viewSettings = Me.FindControl(Of SettingsView)("viewSettings")
+        pnlHome = Me.FindControl(Of Panel)("pnlHome")
         pnlUpdate = Me.FindControl(Of Border)("pnlUpdate")
         lblUpdate = Me.FindControl(Of TextBlock)("lblUpdate")
         lblVersion = Me.FindControl(Of TextBlock)("lblVersion")
@@ -78,8 +78,11 @@ Public Class MainWindow
         chkSubFolder = Me.FindControl(Of CheckBox)("chkSubFolder")
         progress = Me.FindControl(Of ProgressBar)("progress")
 
-        lblVersion.Text = $"版本 {UpdateChecker.CurrentVersion}"
-        ApplyTheme()
+        ShowUpdateStatus("")
+        viewSettings.PickFolder = AddressOf PickFolderAsync
+        viewSettings.ShowSettings(_settings)
+        ApplySettings("")
+        RestoreWindowSize()
         lstFiles.ItemsSource = _files
         DragDrop.AddDragOverHandler(lstFiles, AddressOf lstFiles_DragOver)
         DragDrop.AddDropHandler(lstFiles, AddressOf lstFiles_Drop)
@@ -137,22 +140,42 @@ Public Class MainWindow
 
     ' ===== 設定 =====
 
-    Private Sub mnuTheme_Click(sender As Object, e As RoutedEventArgs) Handles mnuThemeSystem.Click, mnuThemeLight.Click, mnuThemeDark.Click
-        _settings.Theme = CStr(DirectCast(sender, MenuItem).Tag)
-        ApplyTheme()
-        _settings.Save()
+    Private Sub btnSettings_Click(sender As Object, e As RoutedEventArgs) Handles btnSettings.Click
+        pnlHome.IsVisible = False
+        viewSettings.IsVisible = True
+        viewSettings.Focus()   ' 讓 Esc 可以返回
     End Sub
 
-    ''' <summary>套用外觀設定（對整個程式，訊息視窗也會一起變），並勾選對應的選項</summary>
-    Private Sub ApplyTheme()
-        Dim theme = ThemeVariant.Default   ' 跟隨系統
-        Dim item = mnuThemeSystem
-        Select Case _settings.Theme
-            Case "Light" : theme = ThemeVariant.Light : item = mnuThemeLight
-            Case "Dark" : theme = ThemeVariant.Dark : item = mnuThemeDark
-        End Select
-        Avalonia.Application.Current.RequestedThemeVariant = theme
-        item.IsChecked = True
+    Private Sub viewSettings_Closed() Handles viewSettings.Closed
+        viewSettings.IsVisible = False
+        pnlHome.IsVisible = True
+        btnSettings.Focus()
+    End Sub
+
+    ''' <summary>套用設定；setting 是有變更的屬性，空白表示全部</summary>
+    Private Sub ApplySettings(setting As String) Handles viewSettings.Changed
+        Dim all = setting = ""
+        If all OrElse setting = NameOf(AppSettings.Theme) Then
+            ' 對整個程式設定，訊息視窗也會一起變
+            Avalonia.Application.Current.RequestedThemeVariant =
+                If(_settings.Theme = "Light", ThemeVariant.Light, If(_settings.Theme = "Dark", ThemeVariant.Dark, ThemeVariant.Default))
+        End If
+        If all OrElse setting = NameOf(AppSettings.OutputFolder) Then txtOut.Text = _settings.OutputFolder
+        If all OrElse setting = NameOf(AppSettings.Dpi) Then numDpi.Value = _settings.Dpi
+        If all OrElse setting = NameOf(AppSettings.SubFolder) Then chkSubFolder.IsChecked = _settings.SubFolder
+    End Sub
+
+    Private Sub RestoreWindowSize()
+        If Not _settings.RememberWindowSize OrElse _settings.WindowWidth <= 0 OrElse _settings.WindowHeight <= 0 Then Return
+        Width = Math.Max(MinWidth, _settings.WindowWidth)
+        Height = Math.Max(MinHeight, _settings.WindowHeight)
+    End Sub
+
+    Private Sub MainWindow_Closed(sender As Object, e As EventArgs) Handles Me.Closed
+        If Not _settings.RememberWindowSize OrElse WindowState <> WindowState.Normal Then Return
+        _settings.WindowWidth = ClientSize.Width
+        _settings.WindowHeight = ClientSize.Height
+        _settings.Save()
     End Sub
 
     ' ===== 檢查更新 =====
@@ -160,36 +183,51 @@ Public Class MainWindow
     ' 開啟程式時自動檢查；沒有網路等失敗情況不打擾使用者
     Private Async Sub MainWindow_Opened(sender As Object, e As EventArgs) Handles Me.Opened
         FitToScreen()
-        Await CheckUpdateAsync(manual:=False)
+        If _settings.AutoCheckUpdate Then Await CheckUpdateAsync(manual:=False)
     End Sub
 
     Private Async Sub btnCheckUpdate_Click(sender As Object, e As RoutedEventArgs) Handles btnCheckUpdate.Click
         Await CheckUpdateAsync(manual:=True)
     End Sub
 
-    Private Async Function CheckUpdateAsync(manual As Boolean) As Task
+    Private Async Sub viewSettings_CheckUpdateRequested() Handles viewSettings.CheckUpdateRequested
+        Await CheckUpdateAsync(manual:=True)
+    End Sub
+
+    Private Sub ShowUpdateStatus(note As String, Optional checking As Boolean = False, Optional hasUpdate As Boolean = False)
         Dim current = $"版本 {UpdateChecker.CurrentVersion}"
-        btnCheckUpdate.IsEnabled = False
-        If manual Then lblVersion.Text = current & "（檢查中…）"
+        btnCheckUpdate.IsEnabled = Not checking
+        lblVersion.Text = current & If(hasUpdate, "", note)
+        viewSettings.ShowUpdateStatus(current & note, checking, hasUpdate)
+    End Sub
+
+    Private Async Function CheckUpdateAsync(manual As Boolean) As Task
+        ShowUpdateStatus(If(manual, "（檢查中…）", ""), checking:=True)
         Try
             Dim newer = Await UpdateChecker.FindNewerVersionAsync()
             If newer IsNot Nothing Then
                 lblUpdate.Text = $"有新版本 {newer} 可以下載（目前是 {UpdateChecker.CurrentVersion}）"
                 pnlUpdate.IsVisible = True
-                lblVersion.Text = current
+                ShowUpdateStatus($"（有新版本 {newer}）", hasUpdate:=True)
             Else
-                lblVersion.Text = current & "（已是最新版）"
+                ShowUpdateStatus("（已是最新版）")
             End If
         Catch ex As Exception
-            lblVersion.Text = If(manual, current & "（無法檢查更新，請確認網路連線）", current)
-        Finally
-            btnCheckUpdate.IsEnabled = True
+            ShowUpdateStatus(If(manual, "（無法檢查更新，請確認網路連線）", ""))
         End Try
     End Function
 
     Private Async Sub btnDownload_Click(sender As Object, e As RoutedEventArgs) Handles btnDownload.Click
-        Await Launcher.LaunchUriAsync(UpdateChecker.DownloadPage)
+        Await OpenDownloadPageAsync()
     End Sub
+
+    Private Async Sub viewSettings_DownloadRequested() Handles viewSettings.DownloadRequested
+        Await OpenDownloadPageAsync()
+    End Sub
+
+    Private Async Function OpenDownloadPageAsync() As Task
+        Await Launcher.LaunchUriAsync(UpdateChecker.DownloadPage)
+    End Function
 
     Private Sub btnDismiss_Click(sender As Object, e As RoutedEventArgs) Handles btnDismiss.Click
         pnlUpdate.IsVisible = False
@@ -309,7 +347,11 @@ Public Class MainWindow
         Finally
             SetBusy(False)
         End Try
-        If result.OutputError <> "" Then Await ShowMessageAsync("無法建立輸出資料夾：" & result.OutputError)
+        If result.OutputError <> "" Then
+            Await ShowMessageAsync("無法建立輸出資料夾：" & result.OutputError)
+        ElseIf _settings.OpenFolderWhenDone AndAlso Directory.Exists(options.OutputRoot) Then
+            Await Launcher.LaunchDirectoryInfoAsync(New DirectoryInfo(options.OutputRoot))
+        End If
     End Sub
 
     Private Sub SetBusy(busy As Boolean)
