@@ -1,12 +1,12 @@
 # 實際操作視窗：檢查更新 → 加入 PDF（系統檔案對話框）→ 開始轉換
 # -Images 是應輸出的圖片數，0 表示不檢查
-param([string]$App, [string]$Out, [int]$Images = 6)
+param([string]$App, [string]$Out, [int]$Images = 6, [string]$Pdf = '200_sample.pdf')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 
 $A = [System.Windows.Automation.AutomationElement]
 $Scope = [System.Windows.Automation.TreeScope]
-$pdf = Join-Path $PSScriptRoot '200_sample.pdf'
+$pdfPath = Join-Path $PSScriptRoot $Pdf
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $folder = Join-Path $Out 'images'
@@ -62,13 +62,13 @@ try {
     # 對話框開啟時游標就在檔名欄位，直接貼上路徑再按 Enter
     # （PowerShell 7 的 UI Automation 認不出傳統對話框裡的輸入框，所以不從那裡找）
     Start-Sleep 2
-    Set-Clipboard $pdf
+    Set-Clipboard $pdfPath
     [System.Windows.Forms.SendKeys]::SendWait('^v')
     Start-Sleep 1
     Save-Screen '2_選擇檔案'
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     Wait-For '清單中的 PDF' {
-        $window.FindFirst($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($A::NameProperty, $pdf))
+        $window.FindFirst($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($A::NameProperty, $pdfPath))
     } | Out-Null
     Write-Host '✔ 已用檔案對話框加入 PDF'
 

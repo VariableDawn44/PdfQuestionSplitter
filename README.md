@@ -6,7 +6,7 @@
 
 ## 需求
 
-- Windows 10 (2004 以上) / 11 x64，並安裝「中文(繁體，台灣)」語言（用於 Windows 內建 OCR 辨識題目標題）
+- Windows 10 (2004 以上) / 11 x64，處理掃描檔時需安裝「中文(繁體，台灣)」語言（用於 Windows 內建 OCR 辨識題目標題）
 - 或 Apple Silicon 的 Mac，macOS 14 以上（使用 macOS 內建 OCR，不需另外安裝）
 
 從 [Releases](https://github.com/VariableDawn44/PdfQuestionSplitter/releases) 下載的版本已包含 .NET，不需另外安裝。
@@ -48,7 +48,7 @@ PdfQuestionSplitter.exe --out 輸出資料夾 [--dpi 150] [--nosub] [--dump] 檔
 | `--out` | 輸出資料夾（必填） |
 | `--dpi` | 解析度，100～300，預設 150 |
 | `--nosub` | 不要依年度建立子資料夾 |
-| `--dump` | 另外輸出 OCR 辨識結果（除錯用） |
+| `--dump` | 另外輸出讀到的文字與位置（除錯用） |
 
 命令列模式不會開啟視窗。macOS 的執行檔在 `PdfQuestionSplitter.app/Contents/MacOS/PdfQuestionSplitter`。
 
@@ -57,12 +57,12 @@ PdfQuestionSplitter.exe --out 輸出資料夾 [--dpi 150] [--nosub] [--dump] 檔
 ## 運作方式
 
 1. PDFium（[PDFtoImage](https://github.com/sungaila/PDFtoImage)）將每頁轉成圖片。
-2. 作業系統內建的 OCR（Windows：`Windows.Media.Ocr`，macOS：Vision）辨識文字，找出題目標題的位置（掃描檔也適用）。
+2. 先讀取 PDF 內建的文字，找出題目標題的位置；掃描檔或讀到的標題有缺漏時，改用作業系統內建的 OCR（Windows：`Windows.Media.Ocr`，macOS：Vision）。
 3. 從一題標題切到下一題標題，跨頁時上下拼接，並去除頁碼與空白邊。
 
 ## 已知限制
 
-- 檔名中的題目名稱來自 OCR，少數字可能辨識錯誤（圖片內容不受影響）。
+- 掃描檔的題目名稱來自 OCR，少數字可能辨識錯誤，頁碼也可能沒有移除（題目內容不受影響）。
 - 原始試題沒有寫題目名稱時（例如 111 年第 6 題），檔名只有題號。
 
 ## 授權

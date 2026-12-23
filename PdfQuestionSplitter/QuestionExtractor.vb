@@ -5,7 +5,7 @@ Imports SkiaSharp
 
 ''' <summary>
 ''' 將術科 PDF 依「試題1 / 題目二 / 第三題」等標題切割，每一題輸出成一張長圖片。
-''' 使用 PDFium 轉圖、作業系統內建的 OCR 辨識標題（掃描檔也適用）。
+''' 使用 PDFium 轉圖並讀取 PDF 內建的文字；掃描檔等讀不到標題的檔案，改用作業系統內建的 OCR 辨識。
 ''' </summary>
 Public Class QuestionExtractor
 
@@ -26,6 +26,17 @@ Public Class QuestionExtractor
         Public Title As String
         Public PageIndex As Integer
         Public Top As Integer           ' 切割位置（標題上方的空白處）
+    End Class
+
+    ''' <summary>找標題的結果</summary>
+    Private Class HeadingResult
+        Public ReadOnly Items As New List(Of Heading)
+        Public ReadOnly Warnings As New List(Of String)
+        Public ReadOnly Property IsComplete As Boolean
+            Get
+                Return Items.Count > 0 AndAlso Warnings.Count = 0
+            End Get
+        End Property
     End Class
 
     ''' <summary>一題在某一頁上的範圍</summary>
@@ -65,8 +76,10 @@ Public Class QuestionExtractor
     ''' </summary>
     Public Async Function ProcessAsync(pdfPath As String, outDir As String) As Task(Of List(Of String))
         Dim outputs As New List(Of String)
-        Dim pages = Await LoadPagesAsync(pdfPath)
+        Dim pdf = File.ReadAllBytes(pdfPath)
+        Dim pages = LoadPages(pdf)
         Try
+            Dim result = Await RecognizeAsync(pages, pdf)
             Directory.CreateDirectory(outDir)
             Dim prefix = GetPrefix(pdfPath)
             If DumpOcr Then
@@ -79,7 +92,10 @@ Public Class QuestionExtractor
                 Next
                 File.WriteAllText(Path.Combine(outDir, prefix & "_OCR.txt"), sbDump.ToString(), System.Text.Encoding.UTF8)
             End If
-            Dim heads = FindHeadings(pages)
+            Dim heads = result.Items
+            For Each w In result.Warnings
+                Log?.Invoke(w)
+            Next
 
             If heads.Count = 0 Then
                 Log?.Invoke("  ⚠ 找不到題目標題，改成每一頁輸出一張圖片")
@@ -127,22 +143,15 @@ Public Class QuestionExtractor
     End Function
 
     ' ---------------------------------------------------------------
-    '  1. PDF 每頁轉成圖片並做 OCR
+    '  1. PDF 每頁轉成圖片並讀取文字
     ' ---------------------------------------------------------------
-    Private Async Function LoadPagesAsync(pdfPath As String) As Task(Of List(Of PageData))
-        Dim ocr = OcrReader.Create()
-        Dim pdf = File.ReadAllBytes(pdfPath)
-        Dim pageCount = Conversion.GetPageCount(pdf)
+    Private Function LoadPages(pdf As Byte()) As List(Of PageData)
         Dim pages As New List(Of PageData)
         Try
             For Each image In Conversion.ToImages(pdf, options:=New RenderOptions(Dpi:=Dpi, BackgroundColor:=SKColors.White))
                 Dim pd As New PageData() With {.Image = image, .Width = image.Width, .Height = image.Height}
                 pages.Add(pd)
                 pd.Gray = ToGray(image)
-                pd.Lines = Await ocr.RecognizeAsync(image)
-                MergeRowLines(pd)
-                FindPageNumberArea(pd)
-                Log?.Invoke($"  已讀取第 {pages.Count}/{pageCount} 頁")
             Next
         Catch
             ' 讀到一半失敗時，釋放已經讀進來的頁面圖片
@@ -155,7 +164,49 @@ Public Class QuestionExtractor
     End Function
 
     ''' <summary>
-    ''' OCR 有時會把同一列拆成兩段（例如「試題六」和「派屈網路的模擬(17 分)」），
+    ''' 先用 PDF 內建的文字找標題；有缺漏（掃描檔、亂碼、部分頁面是圖片）才用 OCR，
+    ''' 並採用找到較多題的一種。
+    ''' </summary>
+    Private Async Function RecognizeAsync(pages As List(Of PageData), pdf As Byte()) As Task(Of HeadingResult)
+        Dim textLines As New List(Of List(Of OcrTextLine))
+        Using reader As New PdfTextReader(pdf)
+            For i = 0 To pages.Count - 1
+                textLines.Add(reader.ReadLines(i, pages(i).Width, pages(i).Height))
+            Next
+        End Using
+        Dim fromText = UseLines(pages, textLines)
+        If fromText.IsComplete AndAlso textLines.All(Function(x) x.Count > 0) Then
+            Log?.Invoke($"  已讀取 {pages.Count} 頁（PDF 內建文字）")
+            Return fromText
+        End If
+
+        Dim ocrLines As New List(Of List(Of OcrTextLine))
+        Try
+            Dim ocr = OcrReader.Create()
+            For Each pd In pages
+                ocrLines.Add(Await ocr.RecognizeAsync(pd.Image))
+                Log?.Invoke($"  已讀取第 {ocrLines.Count}/{pages.Count} 頁（OCR）")
+            Next
+        Catch ex As Exception When fromText.Items.Count > 0
+            Log?.Invoke("  ⚠ 無法使用 OCR，只用 PDF 內建文字：" & ex.Message)
+            Return fromText
+        End Try
+        Dim fromOcr = UseLines(pages, ocrLines)
+        If fromOcr.Items.Count > fromText.Items.Count OrElse fromText.Items.Count = 0 Then Return fromOcr
+        Return UseLines(pages, textLines)
+    End Function
+
+    Private Function UseLines(pages As List(Of PageData), lines As List(Of List(Of OcrTextLine))) As HeadingResult
+        For i = 0 To pages.Count - 1
+            pages(i).Lines = lines(i)
+            MergeRowLines(pages(i))
+            FindPageNumberArea(pages(i))
+        Next
+        Return FindHeadings(pages)
+    End Function
+
+    ''' <summary>
+    ''' 同一列有時會被拆成兩段（例如「試題六」和「派屈網路的模擬(17 分)」），
     ''' 把高度重疊的文字段依左右順序合併成一行。
     ''' </summary>
     Private Shared Sub MergeRowLines(pd As PageData)
@@ -198,8 +249,9 @@ Public Class QuestionExtractor
     ' ---------------------------------------------------------------
     '  2. 找出題目標題
     ' ---------------------------------------------------------------
-    Private Function FindHeadings(pages As List(Of PageData)) As List(Of Heading)
-        Dim found As New List(Of Heading)
+    Private Function FindHeadings(pages As List(Of PageData)) As HeadingResult
+        Dim result As New HeadingResult()
+        Dim found = result.Items
         Dim last = 0
         Dim expected = 0
         For p = 0 To pages.Count - 1
@@ -230,7 +282,7 @@ Public Class QuestionExtractor
                     title = ScoreRegex.Replace(Regex.Replace(text, "^\s*\d{1,2}(\s*[:：])+\s*", ""), "")
                 End If
                 If n <= last OrElse n > 20 Then Continue For
-                If n > last + 1 Then Log?.Invoke($"  ⚠ 沒有找到第 {last + 1} 題的標題（可能併入前一題的圖片）")
+                If n > last + 1 Then result.Warnings.Add($"  ⚠ 沒有找到第 {last + 1} 題的標題（可能併入前一題的圖片）")
 
                 Dim h As New Heading()
                 h.Number = n
@@ -242,9 +294,9 @@ Public Class QuestionExtractor
             Next
         Next
         If expected > 0 AndAlso last < expected AndAlso found.Count > 0 Then
-            Log?.Invoke($"  ⚠ 試卷說明共 {expected} 題，只找到 {found.Count} 題的標題，請檢查最後一張圖片")
+            result.Warnings.Add($"  ⚠ 試卷說明共 {expected} 題，只找到 {found.Count} 題的標題，請檢查最後一張圖片")
         End If
-        Return found
+        Return result
     End Function
 
     ''' <summary>從原始行文字取出標題（保留英文單字間的空白）</summary>
@@ -292,7 +344,7 @@ Public Class QuestionExtractor
         t = Regex.Replace(t, "(?<=[a-z])Ⅱ", "il")                 ' EmaⅡ → Email
         t = t.Replace("嚣", "器").Replace("眗", "的").Replace("旳", "的").Replace("𨍭", "轉").Replace("题", "題")   ' macOS OCR 常見的誤認
         t = t.Replace("幂", "冪").Replace("·", "").Replace("・", "")
-        t = t.Trim(" "c, ":"c, "："c, "-"c).TrimEnd("。"c, "."c)
+        t = t.Trim(" "c, ":"c, "："c, "-"c).TrimStart("."c, "．"c, "、"c).TrimEnd("。"c, "."c)
         For Each ch In InvalidNameChars
             t = t.Replace(ch, "_"c)
         Next
@@ -336,7 +388,7 @@ Public Class QuestionExtractor
         Dim pad = CInt(Dpi * 0.08)
         Dim limit = Math.Max(0, headingTop - pad)
         Dim y = Math.Min(headingTop, pd.Height - 1)
-        ' OCR 的上緣可能落在標題筆畫裡，先往上走到空白列
+        ' 文字的上緣可能落在標題筆畫裡，先往上走到空白列
         While y > limit AndAlso HasInk(pd, y)
             y -= 1
         End While

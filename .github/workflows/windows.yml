@@ -3,6 +3,8 @@ name: Windows 測試
 on:
   push:
     paths-ignore: ['**.md']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [build, release]
+        # 推送時測原始碼；發布新版或手動執行時，測使用者實際下載的壓縮檔
+        source: ${{ fromJSON(github.event_name == 'push' && '["build"]' || '["release"]') }}
     defaults:
       run:
         shell: pwsh
@@ -44,9 +47,13 @@ jobs:
           Expand-Archive download/*.zip expanded
           Move-Item (Get-ChildItem expanded -Directory).FullName app
 
-      # 安裝語言要 10 分鐘以上，先測不需要中文 OCR 的部分
-      - name: 視窗測試（沒有中文 OCR）
-        run: ./tests/windows-gui.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-no-ocr -Images 0
+      # 有內建文字的 PDF 不需要中文 OCR，所以先測（安裝語言要 10 分鐘以上）
+      - name: 命令列測試（內建文字）
+        run: ./tests/windows-cli.ps1 -App app/PdfQuestionSplitter.exe -Out result/cli-text
+
+      - name: 視窗測試（內建文字）
+        if: ${{ !cancelled() }}
+        run: ./tests/windows-gui.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-text
 
       - name: 安裝中文(繁體，台灣) OCR
         timeout-minutes: 25
@@ -55,12 +62,12 @@ jobs:
           $state = (Get-WindowsCapability -Online -Name 'Language.OCR~~~zh-TW~0.0.1.0').State
           if ($state -ne 'Installed') { throw "OCR 語言沒有裝好：$state" }
 
-      - name: 命令列測試
-        run: ./tests/windows-cli.ps1 -App app/PdfQuestionSplitter.exe -Out result/cli
+      - name: 命令列測試（掃描檔，OCR）
+        run: ./tests/windows-cli.ps1 -App app/PdfQuestionSplitter.exe -Out result/cli-scan -Pdf 201_scan.pdf
 
-      - name: 視窗測試
+      - name: 視窗測試（掃描檔，OCR）
         if: ${{ !cancelled() }}
-        run: ./tests/windows-gui.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui
+        run: ./tests/windows-gui.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-scan -Pdf 201_scan.pdf
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
