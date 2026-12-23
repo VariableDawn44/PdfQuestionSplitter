@@ -39,7 +39,7 @@ function Assert-Background([string]$Color, [string]$What) {
     $r = $window.Current.BoundingRectangle
     $bitmap = [System.Drawing.Bitmap]::new(1, 1)
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $graphics.CopyFromScreen([int]$r.X + 16, [int]($r.Y + $r.Height / 2), 0, 0, $bitmap.Size)
+    $graphics.CopyFromScreen([int]$r.X + 8, [int]($r.Y + $r.Height / 2), 0, 0, $bitmap.Size)
     $actual = '{0:x2}{1:x2}{2:x2}' -f $bitmap.GetPixel(0, 0).R, $bitmap.GetPixel(0, 0).G, $bitmap.GetPixel(0, 0).B
     $graphics.Dispose(); $bitmap.Dispose()
     if ($actual -ne $Color) { throw "${What}：背景是 #$actual（應為 #$Color）" }

@@ -65,6 +65,7 @@ jobs:
         run: ./tests/windows-settings.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-settings
 
       - name: 安裝中文(繁體，台灣) OCR
+        if: ${{ !cancelled() }}
         timeout-minutes: 25
         run: |
           Add-WindowsCapability -Online -Name 'Language.OCR~~~zh-TW~0.0.1.0'
