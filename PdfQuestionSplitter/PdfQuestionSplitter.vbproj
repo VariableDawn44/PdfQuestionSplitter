@@ -22,11 +22,11 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <Version>2.4.0</Version>
+    <Version>2.4.1</Version>
     <AssemblyTitle>術科題目轉圖片</AssemblyTitle>
     <Description>將術科 PDF 依題目切割，每題輸出一張長圖片</Description>
     <Product>PdfQuestionSplitter</Product>
-    <Copyright>Copyright © 2026</Copyright>
+    <Copyright>Copyright © 2026 VariableDawn44</Copyright>
   </PropertyGroup>
 
   <PropertyGroup Condition="$(TargetFramework.Contains('-windows'))">
@@ -39,6 +39,13 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <!-- PDFtoImage 5.3 以後改用 SkiaSharp 4，與 Avalonia 12 使用的 SkiaSharp 3 不相容 -->
     <PackageReference Include="PDFtoImage" Version="5.2.1" />
+  </ItemGroup>
+
+  <!-- 隨程式一起發布的授權與隱私權說明（用 .txt，沒有安裝 Markdown 軟體也能開啟） -->
+  <ItemGroup>
+    <None Include="../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../PRIVACY.md" Link="PRIVACY.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../licenses/*.txt" LinkBase="licenses" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

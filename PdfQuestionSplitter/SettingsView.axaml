@@ -110,10 +110,17 @@
             <TextBlock Classes="title" Text="術科題目轉圖片" />
             <TextBlock x:Name="lblAboutVersion" />
             <TextBlock TextWrapping="Wrap" Text="把工科技藝競賽的術科 PDF 依題目切割，每題輸出一張長圖片。" />
-            <TextBlock Classes="hint" Text="所有轉換都在這台電腦上進行，不會上傳 PDF。" />
+            <TextBlock Text="Copyright © 2026 VariableDawn44，以 MIT License 授權" TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
               <Button x:Name="btnWebsite" Content="GitHub 專案頁面" />
               <Button x:Name="btnReport" Content="回報問題" />
+            </StackPanel>
+            <TextBlock Classes="hint" TextWrapping="Wrap" Text="回報的內容會公開在 GitHub，請勿貼上個人資料或無權公開的試題。" />
+            <TextBlock Classes="title" Text="隱私權與授權" Margin="0,16,0,0" />
+            <TextBlock TextWrapping="Wrap" Text="所有轉換都在這台電腦上進行，不會上傳 PDF。只有檢查更新時會連線到 GitHub，GitHub 會收到 IP 位址與程式版本。" />
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+              <Button x:Name="btnPrivacy" Content="隱私權說明" />
+              <Button x:Name="btnLicenses" Content="第三方授權" />
             </StackPanel>
           </StackPanel>
         </ScrollViewer>

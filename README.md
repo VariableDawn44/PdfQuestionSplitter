@@ -28,13 +28,17 @@ macOS 版沒有經過 Apple 公證，第一次開啟若被擋下，請到「系�
 - **外觀**：跟隨系統、淺色或深色
 - **輸出**：預設的輸出資料夾、解析度，以及是否各建子資料夾
 - **更新**：立即檢查更新、是否在開啟程式時自動檢查
-- **關於**：版本與專案頁面
+- **關於**：版本、專案頁面、隱私權說明與第三方授權
 
 設定存放在 `%APPDATA%\PdfQuestionSplitter`（Windows）或 `~/Library/Application Support/PdfQuestionSplitter`（macOS）。
 
 ## 檢查更新
 
 開啟視窗時會自動向 GitHub 查詢最新版本（可在設定中關閉），有新版時在視窗上方顯示「前往下載」；也可以按右下角的「檢查更新」。程式只會查詢版本，不會自動下載或安裝；沒有網路時不影響使用。命令列模式不會檢查更新。
+
+## 隱私權
+
+所有轉換都在你的電腦上進行，不會上傳 PDF。唯一會自動進行的連線是上述的檢查更新，GitHub 會收到你的 IP 位址與程式版本。詳見 [隱私權說明](PRIVACY.md)。
 
 ## 從原始碼建置
 
@@ -80,4 +84,6 @@ PdfQuestionSplitter.exe --out 輸出資料夾 [--dpi 150] [--nosub] [--dump] 檔
 
 ## 授權
 
-MIT License，詳見 [LICENSE](LICENSE)。
+本專案以 MIT License 授權，詳見 [LICENSE](LICENSE)。發布的壓縮檔包含的第三方元件與授權全文列在 [licenses](licenses/README.txt)。
+
+本程式不提供試題，也不授予試題的任何權利。轉換與分享前，請自行確認有權使用該份 PDF。

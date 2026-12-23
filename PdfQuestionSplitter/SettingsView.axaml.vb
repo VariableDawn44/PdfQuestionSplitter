@@ -1,6 +1,8 @@
+Imports System.IO
 Imports Avalonia.Controls
 Imports Avalonia.Interactivity
 Imports Avalonia.Markup.Xaml
+Imports Avalonia.Platform.Storage
 
 ''' <summary>設定頁面。變更後立即儲存，並用 Changed 通知主視窗套用。</summary>
 Public Class SettingsView
@@ -23,6 +25,8 @@ Public Class SettingsView
     Private WithEvents chkAutoUpdate As CheckBox
     Private WithEvents btnWebsite As Button
     Private WithEvents btnReport As Button
+    Private WithEvents btnPrivacy As Button
+    Private WithEvents btnLicenses As Button
     Private ReadOnly txtDefaultOut As TextBox
     Private ReadOnly lblUpdateStatus As TextBlock
     Private ReadOnly lblSaveError As TextBlock
@@ -61,6 +65,8 @@ Public Class SettingsView
         chkAutoUpdate = Me.FindControl(Of CheckBox)("chkAutoUpdate")
         btnWebsite = Me.FindControl(Of Button)("btnWebsite")
         btnReport = Me.FindControl(Of Button)("btnReport")
+        btnPrivacy = Me.FindControl(Of Button)("btnPrivacy")
+        btnLicenses = Me.FindControl(Of Button)("btnLicenses")
         lblSaveError = Me.FindControl(Of TextBlock)("lblSaveError")
         Me.FindControl(Of TextBlock)("lblAboutVersion").Text = $"版本 {UpdateChecker.CurrentVersion}"
     End Sub
@@ -173,6 +179,15 @@ Public Class SettingsView
 
     Private Async Sub btnReport_Click(sender As Object, e As RoutedEventArgs) Handles btnReport.Click
         Await TopLevel.GetTopLevel(Me).Launcher.LaunchUriAsync(New Uri("https://github.com/VariableDawn44/PdfQuestionSplitter/issues"))
+    End Sub
+
+    ' 說明文件隨程式一起發布，沒有網路也能開啟
+    Private Async Sub btnPrivacy_Click(sender As Object, e As RoutedEventArgs) Handles btnPrivacy.Click
+        Await TopLevel.GetTopLevel(Me).Launcher.LaunchFileInfoAsync(New FileInfo(Path.Combine(AppContext.BaseDirectory, "PRIVACY.txt")))
+    End Sub
+
+    Private Async Sub btnLicenses_Click(sender As Object, e As RoutedEventArgs) Handles btnLicenses.Click
+        Await TopLevel.GetTopLevel(Me).Launcher.LaunchDirectoryInfoAsync(New DirectoryInfo(Path.Combine(AppContext.BaseDirectory, "licenses")))
     End Sub
 
 End Class
