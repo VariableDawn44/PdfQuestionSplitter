@@ -1,0 +1,65 @@
+name: Windows 測試
+
+on:
+  push:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.source == 'build' && '從原始碼建置' || '最新的 Release' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [build, release]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        if: matrix.source == 'build'
+        with:
+          dotnet-version: 10.0.x
+
+      - name: 建置
+        if: matrix.source == 'build'
+        run: >
+          dotnet publish PdfQuestionSplitter/PdfQuestionSplitter.vbproj -c Release
+          -f net10.0-windows10.0.19041.0 -r win-x64 --self-contained -p:DebugType=none -o app
+
+      - name: 下載最新的 Release
+        if: matrix.source == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern '*_win-x64.zip' --dir download
+          if ($LASTEXITCODE) { exit 1 }
+          Expand-Archive download/*.zip expanded
+          Move-Item (Get-ChildItem expanded -Directory).FullName app
+
+      - name: 安裝中文(繁體，台灣) OCR
+        timeout-minutes: 15
+        run: |
+          Add-WindowsCapability -Online -Name 'Language.OCR~~~zh-TW~0.0.1.0'
+          $state = (Get-WindowsCapability -Online -Name 'Language.OCR~~~zh-TW~0.0.1.0').State
+          if ($state -ne 'Installed') { throw "OCR 語言沒有裝好：$state" }
+
+      - name: 命令列測試
+        run: ./tests/windows-cli.ps1 -App app/PdfQuestionSplitter.exe -Out result/cli
+
+      - name: 視窗測試
+        if: ${{ !cancelled() }}
+        run: ./tests/windows-gui.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: result-${{ matrix.source }}
+          path: result
