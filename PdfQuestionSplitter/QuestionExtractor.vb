@@ -1,29 +1,17 @@
 ﻿Imports System.IO
 Imports System.Text.RegularExpressions
-Imports System.Drawing.Imaging
-Imports Windows.Data.Pdf
-Imports Windows.Storage
-Imports Windows.Storage.Streams
-Imports Windows.Graphics.Imaging
-Imports Windows.Media.Ocr
+Imports PDFtoImage
+Imports SkiaSharp
 
 ''' <summary>
 ''' 將術科 PDF 依「試題1 / 題目二 / 第三題」等標題切割，每一題輸出成一張長圖片。
-''' 使用 Windows 內建功能：Windows.Data.Pdf 轉圖、Windows.Media.Ocr 辨識標題（掃描檔也適用）。
+''' 使用 PDFium 轉圖、作業系統內建的 OCR 辨識標題（掃描檔也適用）。
 ''' </summary>
 Public Class QuestionExtractor
 
-    ''' <summary>OCR 辨識出的一行文字（像素座標）</summary>
-    Private Class OcrTextLine
-        Public Text As String
-        Public Left As Integer
-        Public Top As Integer
-        Public Bottom As Integer
-    End Class
-
     ''' <summary>一頁的影像與辨識結果</summary>
     Private Class PageData
-        Public Image As Bitmap
+        Public Image As SKBitmap
         Public Gray As Byte()          ' 灰階值，用來找出有內容的範圍
         Public Width As Integer
         Public Height As Integer
@@ -43,7 +31,7 @@ Public Class QuestionExtractor
     ''' <summary>一題在某一頁上的範圍</summary>
     Private Class Segment
         Public PageIndex As Integer
-        Public Rect As Rectangle
+        Public Rect As SKRectI
     End Class
 
     ''' <summary>輸出解析度（每英吋像素）</summary>
@@ -64,6 +52,10 @@ Public Class QuestionExtractor
     Private Shared ReadOnly ScoreRegex As New Regex("[(（]\s*\d+\s*分.*$")
     ' 頁碼：1、- 1 -、第1頁、1/12、第1頁，共12頁
     Private Shared ReadOnly PageNumberRegex As New Regex("^[-－—]?第?\d{1,3}頁?([,，]?共?[/／]?\d{1,3}頁?)?[-－—]?$")
+
+    ' 不能當檔名的字元（固定用 Windows 的規則，macOS 輸出的檔案才能拿到 Windows 使用）
+    Private Shared ReadOnly InvalidNameChars As Char() =
+        Path.GetInvalidFileNameChars().Union("\/:*?""<>|").ToArray()
 
     ''' <summary>
     ''' 處理一個 PDF：依題目切割並存成圖片，傳回輸出的檔案清單。
@@ -90,7 +82,7 @@ Public Class QuestionExtractor
                 Log?.Invoke("  ⚠ 找不到題目標題，改成每一頁輸出一張圖片")
                 For i = 0 To pages.Count - 1
                     Dim f = Path.Combine(outDir, $"{prefix}_第{i + 1}頁.png")
-                    pages(i).Image.Save(f, ImageFormat.Png)
+                    PngFile.Save(pages(i).Image, f, Dpi)
                     outputs.Add(f)
                 Next
                 Return outputs
@@ -135,88 +127,28 @@ Public Class QuestionExtractor
     '  1. PDF 每頁轉成圖片並做 OCR
     ' ---------------------------------------------------------------
     Private Async Function LoadPagesAsync(pdfPath As String) As Task(Of List(Of PageData))
-        Dim engine = OcrEngine.TryCreateFromLanguage(New Windows.Globalization.Language("zh-Hant-TW"))
-        If engine Is Nothing Then engine = OcrEngine.TryCreateFromUserProfileLanguages()
-        If engine Is Nothing Then
-            Throw New InvalidOperationException("這台電腦沒有可用的 Windows OCR 語言，請在 Windows 設定中安裝「中文(繁體，台灣)」語言套件。")
-        End If
-
-        Dim file = Await StorageFile.GetFileFromPathAsync(Path.GetFullPath(pdfPath))
-        Dim doc = Await PdfDocument.LoadFromFileAsync(file)
+        Dim ocr = OcrReader.Create()
+        Dim pdf = File.ReadAllBytes(pdfPath)
+        Dim pageCount = Conversion.GetPageCount(pdf)
         Dim pages As New List(Of PageData)
-        If doc.PageCount = 0UI Then Return pages
-
         Try
-            Await LoadAllPagesAsync(doc, engine, pages)
+            For Each image In Conversion.ToImages(pdf, options:=New RenderOptions(Dpi:=Dpi, BackgroundColor:=SKColors.White))
+                Dim pd As New PageData() With {.Image = image, .Width = image.Width, .Height = image.Height}
+                pages.Add(pd)
+                pd.Gray = ToGray(image)
+                pd.Lines = Await ocr.RecognizeAsync(image)
+                MergeRowLines(pd)
+                FindPageNumberArea(pd)
+                Log?.Invoke($"  已讀取第 {pages.Count}/{pageCount} 頁")
+            Next
         Catch
             ' 讀到一半失敗時，釋放已經讀進來的頁面圖片
             For Each p In pages
-                p.Image?.Dispose()
+                p.Image.Dispose()
             Next
             Throw
         End Try
         Return pages
-    End Function
-
-    Private Async Function LoadAllPagesAsync(doc As PdfDocument, engine As OcrEngine, pages As List(Of PageData)) As Task
-        For i As UInteger = 0UI To doc.PageCount - 1UI
-            Using page = doc.GetPage(i)
-                Dim opts As New PdfPageRenderOptions()
-                opts.DestinationWidth = CUInt(Math.Round(page.Size.Width * Dpi / 96.0))
-
-                Using ras As New InMemoryRandomAccessStream()
-                    Await page.RenderToStreamAsync(ras, opts)
-
-                    ' 轉成 System.Drawing.Bitmap
-                    Dim pd As New PageData()
-                    ' 另開一個讀取串流複製到記憶體（直接包裝 ras 再關閉會把 ras 一起關掉）
-                    Dim ms As New MemoryStream()
-                    Using input = ras.GetInputStreamAt(0).AsStreamForRead()
-                        Await input.CopyToAsync(ms)
-                    End Using
-                    ms.Position = 0
-                    Using tmp As New Bitmap(ms)
-                        pd.Image = New Bitmap(tmp.Width, tmp.Height, PixelFormat.Format32bppArgb)
-                        pd.Image.SetResolution(Dpi, Dpi)
-                        Using g = Graphics.FromImage(pd.Image)
-                            g.Clear(Color.White)
-                            g.DrawImage(tmp, 0, 0, tmp.Width, tmp.Height)
-                        End Using
-                    End Using
-                    ms.Dispose()
-                    pd.Width = pd.Image.Width
-                    pd.Height = pd.Image.Height
-                    pd.Gray = ToGray(pd.Image)
-
-                    ' OCR（太大時先縮小，再把座標放大回來）
-                    ras.Seek(0)
-                    Dim dec = Await BitmapDecoder.CreateAsync(ras)
-                    Dim maxDim = CDbl(OcrEngine.MaxImageDimension)
-                    Dim scale = Math.Min(1.0, maxDim / Math.Max(dec.PixelWidth, dec.PixelHeight))
-                    Dim tf As New BitmapTransform()
-                    tf.ScaledWidth = CUInt(Math.Floor(dec.PixelWidth * scale))
-                    tf.ScaledHeight = CUInt(Math.Floor(dec.PixelHeight * scale))
-                    Using sb = Await dec.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, tf,
-                                                                 ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage)
-                        Dim result = Await engine.RecognizeAsync(sb)
-                        For Each ln In result.Lines
-                            If ln.Words.Count = 0 Then Continue For
-                            Dim t As New OcrTextLine()
-                            t.Text = ln.Text
-                            t.Left = CInt(ln.Words.Min(Function(w) w.BoundingRect.X) / scale)
-                            t.Top = CInt(ln.Words.Min(Function(w) w.BoundingRect.Y) / scale)
-                            t.Bottom = CInt(ln.Words.Max(Function(w) w.BoundingRect.Y + w.BoundingRect.Height) / scale)
-                            pd.Lines.Add(t)
-                        Next
-                    End Using
-
-                    MergeRowLines(pd)
-                    FindPageNumberArea(pd)
-                    pages.Add(pd)
-                End Using
-            End Using
-            Log?.Invoke($"  已讀取第 {i + 1}/{doc.PageCount} 頁")
-        Next
     End Function
 
     ''' <summary>
@@ -347,12 +279,13 @@ Public Class QuestionExtractor
         t = Regex.Replace(t, "(?<=[A-Za-z])I(?=[a-z])", "l")      ' PIanning → Planning、ProbIem → Problem
         t = Regex.Replace(t, "\blm(?=[a-z])", "Im")               ' lmage → Image
         t = Regex.Replace(t, "(?<=[A-Za-z])[。о](?=[A-Za-z])", "o") ' enc。ding → encoding
+        t = Regex.Replace(t, "\s*（", "(").Replace("）", ")")    ' macOS OCR 會輸出全形括號
         t = Regex.Replace(t, "([(（])\s+", "$1")                  ' ( Huffman → (Huffman
         t = Regex.Replace(t, "\s+([)）])", "$1")
         t = Regex.Replace(t, "(?<=[a-z])Ⅱ", "il")                 ' EmaⅡ → Email
         t = t.Replace("幂", "冪").Replace("·", "").Replace("・", "")
         t = t.Trim(" "c, ":"c, "："c, "-"c).TrimEnd("。"c, "."c)
-        For Each ch In Path.GetInvalidFileNameChars()
+        For Each ch In InvalidNameChars
             t = t.Replace(ch, "_"c)
         Next
         t = t.Trim()
@@ -389,7 +322,7 @@ Public Class QuestionExtractor
     End Function
 
     ''' <summary>在指定的上下範圍內找出有內容（深色像素）的區域</summary>
-    Private Function InkBounds(pd As PageData, top As Integer, bottom As Integer) As Rectangle?
+    Private Function InkBounds(pd As PageData, top As Integer, bottom As Integer) As SKRectI?
         Const threshold As Byte = 200
         Dim minX = Integer.MaxValue, maxX = -1, minY = -1, maxY = -1
         For y = Math.Max(0, top) To Math.Min(pd.Height, bottom) - 1
@@ -416,7 +349,7 @@ Public Class QuestionExtractor
         Dim t = Math.Max(Math.Max(0, top), minY - margin)
         Dim r = Math.Min(pd.Width, maxX + margin)
         Dim b = Math.Min(Math.Min(pd.Height, bottom), maxY + margin)
-        Return New Rectangle(l, t, r - l, b - t)
+        Return New SKRectI(l, t, r, b)
     End Function
 
     Private Sub SaveStitched(pages As List(Of PageData), segs As List(Of Segment), file As String)
@@ -426,39 +359,38 @@ Public Class QuestionExtractor
         Dim width = right - left
         Dim height = segs.Sum(Function(s) s.Rect.Height) + gap * (segs.Count - 1)
 
-        Using bmp As New Bitmap(width, height, PixelFormat.Format24bppRgb)
-            bmp.SetResolution(Dpi, Dpi)
-            Using g = Graphics.FromImage(bmp)
-                g.Clear(Color.White)
+        Using bmp As New SKBitmap(New SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque))
+            Using canvas As New SKCanvas(bmp)
+                canvas.Clear(SKColors.White)
                 Dim y = 0
                 For Each s In segs
                     Dim img = pages(s.PageIndex).Image
                     Dim w = Math.Min(width, img.Width - left)
                     If w > 0 Then   ' 頁面比其他頁窄時可能沒有可畫的範圍
-                        Dim src As New Rectangle(left, s.Rect.Top, w, s.Rect.Height)
-                        g.DrawImage(img, New Rectangle(0, y, w, s.Rect.Height), src, GraphicsUnit.Pixel)
+                        canvas.DrawBitmap(img, SKRect.Create(left, s.Rect.Top, w, s.Rect.Height), SKRect.Create(0, y, w, s.Rect.Height))
                     End If
                     y += s.Rect.Height + gap
                 Next
             End Using
-            bmp.Save(file, ImageFormat.Png)
+            PngFile.Save(bmp, file, Dpi)
         End Using
     End Sub
 
-    Private Shared Function ToGray(bmp As Bitmap) As Byte()
+    Private Shared Function ToGray(bmp As SKBitmap) As Byte()
+        If bmp.ColorType <> SKColorType.Bgra8888 AndAlso bmp.ColorType <> SKColorType.Rgba8888 Then
+            Throw New NotSupportedException($"不支援的圖片格式：{bmp.ColorType}")
+        End If
         Dim w = bmp.Width, h = bmp.Height
-        Dim data = bmp.LockBits(New Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb)
-        Dim stride = data.Stride
-        Dim raw(stride * h - 1) As Byte
-        Runtime.InteropServices.Marshal.Copy(data.Scan0, raw, 0, raw.Length)
-        bmp.UnlockBits(data)
+        Dim stride = bmp.RowBytes
+        Dim raw = bmp.Bytes
+        Dim red = If(bmp.ColorType = SKColorType.Bgra8888, 2, 0)
 
         Dim gray(w * h - 1) As Byte
         For y = 0 To h - 1
             Dim row = y * stride
             For x = 0 To w - 1
                 Dim i = row + x * 4
-                gray(y * w + x) = CByte((raw(i + 2) * 299 + raw(i + 1) * 587 + raw(i) * 114) \ 1000)
+                gray(y * w + x) = CByte((raw(i + red) * 299 + raw(i + 1) * 587 + raw(i + 2 - red) * 114) \ 1000)
             Next
         Next
         Return gray

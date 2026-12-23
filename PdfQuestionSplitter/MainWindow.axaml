@@ -1,0 +1,42 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PdfQuestionSplitter.MainWindow"
+        Title="術科題目轉圖片"
+        Width="780" Height="640" MinWidth="640" MinHeight="520"
+        FontFamily="Microsoft JhengHei UI, PingFang TC, Noto Sans CJK TC, $Default"
+        WindowStartupLocation="CenterScreen">
+  <Grid Margin="16" RowDefinitions="Auto,2*,Auto,Auto,Auto,Auto,3*" ColumnDefinitions="*,Auto"
+        RowSpacing="10" ColumnSpacing="12">
+
+    <TextBlock Grid.ColumnSpan="2" Text="術科 PDF 檔案（可直接把檔案拖曳到清單）：" />
+
+    <ListBox x:Name="lstFiles" Grid.Row="1" SelectionMode="Multiple" DragDrop.AllowDrop="True"
+             BorderThickness="1" BorderBrush="{DynamicResource TextControlBorderBrush}" CornerRadius="4" />
+    <StackPanel x:Name="pnlFileButtons" Grid.Row="1" Grid.Column="1" Spacing="6" Width="130">
+      <Button x:Name="btnAddFiles" Content="加入 PDF…" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+      <Button x:Name="btnAddFolder" Content="加入資料夾…" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+      <Button x:Name="btnRemove" Content="移除選取" Margin="0,8,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+      <Button x:Name="btnClear" Content="全部清除" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+    </StackPanel>
+
+    <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="輸出資料夾：" />
+    <TextBox x:Name="txtOut" Grid.Row="3" />
+    <Button x:Name="btnBrowseOut" Grid.Row="3" Grid.Column="1" Content="選擇資料夾…"
+            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+
+    <StackPanel x:Name="pnlOptions" Grid.Row="4" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="12">
+      <TextBlock Text="解析度 (DPI)：" VerticalAlignment="Center" />
+      <NumericUpDown x:Name="numDpi" Minimum="100" Maximum="300" Increment="50" Value="150" FormatString="0" Width="130" />
+      <CheckBox x:Name="chkSubFolder" IsChecked="True" Content="每個 PDF 各建一個子資料夾（例如 114年）" />
+    </StackPanel>
+
+    <Grid Grid.Row="5" Grid.ColumnSpan="2" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10">
+      <Button x:Name="btnStart" Classes="accent" Content="開始轉換" Width="140" HorizontalContentAlignment="Center" />
+      <Button x:Name="btnOpenOut" Grid.Column="1" Content="開啟輸出資料夾" Width="140" HorizontalContentAlignment="Center" />
+      <ProgressBar x:Name="progress" Grid.Column="2" Height="10" MinWidth="0" VerticalAlignment="Center" />
+    </Grid>
+
+    <TextBox x:Name="txtLog" Grid.Row="6" Grid.ColumnSpan="2" IsReadOnly="True" AcceptsReturn="True"
+             TextWrapping="Wrap" VerticalContentAlignment="Top" />
+  </Grid>
+</Window>

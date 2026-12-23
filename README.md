@@ -2,17 +2,36 @@
 
 把工科技藝競賽「05 電腦軟體設計」的術科 PDF，依題目（試題1、題目二、第三題…）切割，每一題輸出成一張長圖片。
 
+介面使用 [Avalonia UI](https://avaloniaui.net/)，可在 Windows 與 macOS 執行。
+
 ## 需求
 
-- Windows 10 / 11，並安裝「中文(繁體，台灣)」語言（用於 Windows 內建 OCR 辨識題目標題）
-- Visual Studio 2022 以上（.NET Framework 4.7.2，Visual Basic WinForms）
+- Windows 10 (2004 以上) / 11 x64，並安裝「中文(繁體，台灣)」語言（用於 Windows 內建 OCR 辨識題目標題）
+- 或 Apple Silicon 的 Mac，macOS 14 以上（使用 macOS 內建 OCR，不需另外安裝）
+
+從 [Releases](https://github.com/VariableDawn44/PdfQuestionSplitter/releases) 下載的版本已包含 .NET，不需另外安裝。
 
 ## 使用方式
 
-1. 開啟 `PdfQuestionSplitter.slnx`，建置並執行。
+1. 執行 `PdfQuestionSplitter.exe`（Windows）或 `PdfQuestionSplitter.app`（macOS）。
 2. 按「加入 PDF…」或「加入資料夾…」，也可以直接把檔案拖曳到清單。
 3. 按「選擇資料夾…」指定輸出位置，再按「開始轉換」。
 4. 輸出檔名例如 `114_Q5_加權框融合(Weighted Boxes Fusion, WBF).png`，並產生 `轉換紀錄.txt`。
+
+macOS 版沒有經過 Apple 公證，第一次開啟若被擋下，請到「系統設定 → 隱私權與安全性」按「強制打開」。
+
+## 從原始碼建置
+
+需要 .NET 10 SDK 以上（Visual Basic）。
+
+```
+# Windows
+dotnet run --project PdfQuestionSplitter -f net10.0-windows10.0.19041.0
+# macOS
+dotnet run --project PdfQuestionSplitter -f net10.0
+```
+
+`./publish.sh`（在 macOS 上執行）會在 `release/` 產生兩個平台的壓縮檔。
 
 ## 命令列批次模式
 
@@ -27,12 +46,14 @@ PdfQuestionSplitter.exe --out 輸出資料夾 [--dpi 150] [--nosub] [--dump] 檔
 | `--nosub` | 不要依年度建立子資料夾 |
 | `--dump` | 另外輸出 OCR 辨識結果（除錯用） |
 
+命令列模式不會開啟視窗。macOS 的執行檔在 `PdfQuestionSplitter.app/Contents/MacOS/PdfQuestionSplitter`。
+
 結束代碼：全部成功為 0，有任何失敗為 1。
 
 ## 運作方式
 
-1. `Windows.Data.Pdf` 將每頁轉成圖片。
-2. `Windows.Media.Ocr` 辨識文字，找出題目標題的位置（掃描檔也適用）。
+1. PDFium（[PDFtoImage](https://github.com/sungaila/PDFtoImage)）將每頁轉成圖片。
+2. 作業系統內建的 OCR（Windows：`Windows.Media.Ocr`，macOS：Vision）辨識文字，找出題目標題的位置（掃描檔也適用）。
 3. 從一題標題切到下一題標題，跨頁時上下拼接，並去除頁碼與空白邊。
 
 ## 已知限制
