@@ -6,6 +6,7 @@ Imports Avalonia.Input
 Imports Avalonia.Interactivity
 Imports Avalonia.Markup.Xaml
 Imports Avalonia.Platform.Storage
+Imports Avalonia.Styling
 Imports Avalonia.Threading
 
 ''' <summary>術科題目轉圖片：把術科 PDF 依題目切割，每題輸出一張長圖片。</summary>
@@ -24,6 +25,9 @@ Public Class MainWindow
     Private WithEvents btnDownload As Button
     Private WithEvents btnDismiss As Button
     Private WithEvents btnCheckUpdate As Button
+    Private WithEvents mnuThemeSystem As MenuItem
+    Private WithEvents mnuThemeLight As MenuItem
+    Private WithEvents mnuThemeDark As MenuItem
     Private ReadOnly pnlUpdate As Border
     Private ReadOnly lblUpdate As TextBlock
     Private ReadOnly lblVersion As TextBlock
@@ -38,6 +42,7 @@ Public Class MainWindow
     Private ReadOnly progress As ProgressBar
 
     Private ReadOnly _files As New ObservableCollection(Of String)
+    Private ReadOnly _settings As AppSettings = AppSettings.Load()
     Private _busy As Boolean = False      ' 轉換中
 
     Public Sub New()
@@ -57,6 +62,9 @@ Public Class MainWindow
         btnDownload = Me.FindControl(Of Button)("btnDownload")
         btnDismiss = Me.FindControl(Of Button)("btnDismiss")
         btnCheckUpdate = Me.FindControl(Of Button)("btnCheckUpdate")
+        mnuThemeSystem = Me.FindControl(Of MenuItem)("mnuThemeSystem")
+        mnuThemeLight = Me.FindControl(Of MenuItem)("mnuThemeLight")
+        mnuThemeDark = Me.FindControl(Of MenuItem)("mnuThemeDark")
         pnlUpdate = Me.FindControl(Of Border)("pnlUpdate")
         lblUpdate = Me.FindControl(Of TextBlock)("lblUpdate")
         lblVersion = Me.FindControl(Of TextBlock)("lblVersion")
@@ -71,6 +79,7 @@ Public Class MainWindow
         progress = Me.FindControl(Of ProgressBar)("progress")
 
         lblVersion.Text = $"版本 {UpdateChecker.CurrentVersion}"
+        ApplyTheme()
         lstFiles.ItemsSource = _files
         DragDrop.AddDragOverHandler(lstFiles, AddressOf lstFiles_DragOver)
         DragDrop.AddDropHandler(lstFiles, AddressOf lstFiles_Drop)
@@ -124,6 +133,26 @@ Public Class MainWindow
         Width = fitted.Width
         Height = fitted.Height
         Position = New Avalonia.PixelPoint(area.X + CInt(Math.Max(0, (area.Width - outerWidth) / 2)), area.Y)
+    End Sub
+
+    ' ===== 設定 =====
+
+    Private Sub mnuTheme_Click(sender As Object, e As RoutedEventArgs) Handles mnuThemeSystem.Click, mnuThemeLight.Click, mnuThemeDark.Click
+        _settings.Theme = CStr(DirectCast(sender, MenuItem).Tag)
+        ApplyTheme()
+        _settings.Save()
+    End Sub
+
+    ''' <summary>套用外觀設定（對整個程式，訊息視窗也會一起變），並勾選對應的選項</summary>
+    Private Sub ApplyTheme()
+        Dim theme = ThemeVariant.Default   ' 跟隨系統
+        Dim item = mnuThemeSystem
+        Select Case _settings.Theme
+            Case "Light" : theme = ThemeVariant.Light : item = mnuThemeLight
+            Case "Dark" : theme = ThemeVariant.Dark : item = mnuThemeDark
+        End Select
+        Avalonia.Application.Current.RequestedThemeVariant = theme
+        item.IsChecked = True
     End Sub
 
     ' ===== 檢查更新 =====

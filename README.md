@@ -20,6 +20,10 @@
 
 macOS 版沒有經過 Apple 公證，第一次開啟若被擋下，請到「系統設定 → 隱私權與安全性」按「強制打開」。
 
+## 設定
+
+按右下角的「設定 → 外觀」可以選擇跟隨系統、淺色或深色，下次開啟時會沿用。設定存放在 `%APPDATA%\PdfQuestionSplitter`（Windows）或 `~/Library/Application Support/PdfQuestionSplitter`（macOS）。
+
 ## 檢查更新
 
 開啟視窗時會自動向 GitHub 查詢最新版本，有新版時在視窗上方顯示「前往下載」；也可以按右下角的「檢查更新」。程式只會查詢版本，不會自動下載或安裝；沒有網路時不影響使用。命令列模式不會檢查更新。

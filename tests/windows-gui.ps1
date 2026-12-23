@@ -4,44 +4,15 @@ param([string]$App, [string]$Out, [int]$Images = 6, [string]$Pdf = '200_sample.p
       # 指定時先把視窗縮成這個大小，並檢查按鈕位置與捲動
       [int]$Width = 0, [int]$Height = 0)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
-
-$A = [System.Windows.Automation.AutomationElement]
-$Scope = [System.Windows.Automation.TreeScope]
+. $PSScriptRoot/windows-common.ps1
 $pdfPath = Join-Path $PSScriptRoot $Pdf
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $folder = Join-Path $Out 'images'
 
-function Wait-For([string]$What, [scriptblock]$Test, [int]$Seconds = 30) {
-    $end = (Get-Date).AddSeconds($Seconds)
-    do {
-        $value = & $Test
-        if ($value) { return $value }
-        if ($process.HasExited) { throw "程式意外結束（代碼 $($process.ExitCode)），正在等：$What" }
-        Start-Sleep -Milliseconds 300
-    } while ((Get-Date) -lt $end)
-    throw "等不到：$What"
-}
-function Find($Parent, [string]$Id) {
-    $Parent.FindFirst($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($A::AutomationIdProperty, $Id))
-}
-function Press($Element) { $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-function Value($Element) { $Element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern) }
-function Save-Screen([string]$Name) {
-    $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bitmap = [System.Drawing.Bitmap]::new($size.Width, $size.Height)
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    try { $graphics.CopyFromScreen(0, 0, 0, 0, $bitmap.Size); $bitmap.Save((Join-Path $Out "$Name.png")) }
-    finally { $graphics.Dispose(); $bitmap.Dispose() }
-}
-
 $process = Start-Process (Resolve-Path $App).Path -PassThru
 try {
-    $window = Wait-For '主視窗' {
-        $process.Refresh()
-        if ($process.MainWindowHandle -ne 0) { $A::FromHandle($process.MainWindowHandle) }
-    }
+    $window = Get-MainWindow
     $version = Wait-For '版本文字' { Find $window 'lblVersion' }
     Start-Sleep 3
     Save-Screen '1_開啟'

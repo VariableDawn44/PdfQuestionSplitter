@@ -22,7 +22,7 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <Version>2.3.0</Version>
+    <Version>2.4.0</Version>
     <AssemblyTitle>術科題目轉圖片</AssemblyTitle>
     <Description>將術科 PDF 依題目切割，每題輸出一張長圖片</Description>
     <Product>PdfQuestionSplitter</Product>

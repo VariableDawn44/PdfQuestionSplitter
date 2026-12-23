@@ -60,6 +60,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./tests/windows-gui.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-small -Width 560 -Height 450
 
+      - name: 視窗測試（深色與淺色）
+        if: ${{ !cancelled() }}
+        run: ./tests/windows-theme.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-theme
+
       - name: 安裝中文(繁體，台灣) OCR
         timeout-minutes: 25
         run: |
