@@ -283,7 +283,8 @@ Public Class QuestionExtractor
                 ocrLines.Add(Await ocr.RecognizeAsync(pd.Image))
                 Log?.Invoke($"  已讀取第 {ocrLines.Count}/{pages.Count} 頁（OCR）")
             Next
-        Catch ex As Exception When fromText.Items.Count > 0 AndAlso Not token.IsCancellationRequested
+        Catch ex As Exception
+            If fromText.Items.Count = 0 OrElse token.IsCancellationRequested Then Throw
             Log?.Invoke("  ⚠ 無法使用 OCR，只用 PDF 內建文字：" & ex.Message)
             Return fromText
         End Try

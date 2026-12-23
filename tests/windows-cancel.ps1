@@ -5,8 +5,8 @@ $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force "$Out/pdf" | Out-Null
 $Out = (Resolve-Path $Out).Path
 $folder = Join-Path $Out 'images'
-# 複製多份，才來得及在轉換完之前取消
-$paths = 301..330 | ForEach-Object {
+# 複製多份，才來得及在轉換完之前取消（檔案對話框的檔名欄位最多約 260 字，放不下更多檔案）
+$paths = 301..303 | ForEach-Object {
     Copy-Item (Join-Path $PSScriptRoot '200_sample.pdf') "$Out/pdf/$_.pdf"
     Join-Path $Out "pdf\$_.pdf"
 }

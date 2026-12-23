@@ -43,7 +43,8 @@ Public Class WordConverter
                     ConvertWithWord(wordType, source, pdf)
                     If File.Exists(pdf) Then Return pdf
                     Throw New IOException("Word 沒有產生 PDF。")
-                Catch ex As Exception When office <> "" AndAlso Not token.IsCancellationRequested
+                Catch ex As Exception
+                    If office = "" OrElse token.IsCancellationRequested Then Throw
                     log?.Invoke("  ⚠ Microsoft Word 無法轉換，改用 LibreOffice：" & ex.Message)
                 End Try
             End If

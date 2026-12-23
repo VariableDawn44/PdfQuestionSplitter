@@ -191,9 +191,9 @@ Public Class Converter
                             Await work(f, word)
                         End Function).ConfigureAwait(False)
                     ok += 1
-                Catch ex As OperationCanceledException When token.IsCancellationRequested
-                    Return (ok, True)
                 Catch ex As Exception
+                    ' 非同步函式不要用 Catch … When：最佳化編譯後，條件裡的變數可能讀不到正確的值
+                    If token.IsCancellationRequested Then Return (ok, True)
                     AppendLog("  ✖ 失敗：" & FriendlyError(ex))
                 End Try
                 done += 1
