@@ -38,7 +38,7 @@
 
     <!-- 視窗太矮時捲動；內容高度與窄視窗的排列方式由 scroll_SizeChanged 決定 -->
     <ScrollViewer x:Name="scroll" HorizontalScrollBarVisibility="Disabled" AllowAutoHide="False">
-    <Grid x:Name="grdMain" RowDefinitions="Auto,2*,Auto,Auto,Auto,Auto,3*" ColumnDefinitions="*,Auto"
+    <Grid x:Name="grdMain" RowDefinitions="Auto,2*,Auto,Auto,Auto,Auto,Auto,3*" ColumnDefinitions="*,Auto"
           RowSpacing="10" ColumnSpacing="12">
 
       <TextBlock Grid.ColumnSpan="2" Text="術科 PDF 或 Word 檔案（可直接把檔案拖曳到清單）：" />
@@ -68,15 +68,18 @@
         <CheckBox x:Name="chkSubFolder" IsChecked="True" Content="每個檔案各建一個子資料夾（例如 114年）" />
       </WrapPanel>
 
-      <Grid Grid.Row="5" Grid.ColumnSpan="2" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10">
-        <Button x:Name="btnStart" Classes="accent" Content="開始轉換" Width="140" HorizontalContentAlignment="Center" />
-        <!-- 轉換中取代「開始轉換」 -->
-        <Button x:Name="btnCancel" Content="取消轉換" Width="140" HorizontalContentAlignment="Center" IsVisible="False" />
-        <Button x:Name="btnOpenOut" Grid.Column="1" Content="開啟輸出資料夾" Width="140" HorizontalContentAlignment="Center" />
-        <ProgressBar x:Name="progress" Grid.Column="2" Height="10" MinWidth="0" VerticalAlignment="Center" />
-      </Grid>
+      <WrapPanel Grid.Row="5" Grid.ColumnSpan="2" ItemSpacing="10" LineSpacing="6">
+        <Button x:Name="btnPreview" Content="預覽與調整" Width="140" HorizontalContentAlignment="Center" />
+        <Panel>
+          <Button x:Name="btnStart" Classes="accent" Content="開始轉換" Width="140" HorizontalContentAlignment="Center" />
+          <!-- 轉換中取代「開始轉換」 -->
+          <Button x:Name="btnCancel" Content="取消轉換" Width="140" HorizontalContentAlignment="Center" IsVisible="False" />
+        </Panel>
+        <Button x:Name="btnOpenOut" Content="開啟輸出資料夾" Width="140" HorizontalContentAlignment="Center" />
+      </WrapPanel>
+      <ProgressBar x:Name="progress" Grid.Row="6" Grid.ColumnSpan="2" Height="8" MinWidth="0" />
 
-      <TextBox x:Name="txtLog" Grid.Row="6" Grid.ColumnSpan="2" IsReadOnly="True" AcceptsReturn="True"
+      <TextBox x:Name="txtLog" Grid.Row="7" Grid.ColumnSpan="2" IsReadOnly="True" AcceptsReturn="True"
                TextWrapping="Wrap" VerticalContentAlignment="Top" />
     </Grid>
     </ScrollViewer>
@@ -84,5 +87,7 @@
 
   <!-- 設定頁面，按「設定」時取代主畫面 -->
   <local:SettingsView x:Name="viewSettings" IsVisible="False" />
+  <!-- 預覽與調整頁面，辨識完題目後取代主畫面 -->
+  <local:PreviewView x:Name="viewPreview" IsVisible="False" />
   </Panel>
 </Window>

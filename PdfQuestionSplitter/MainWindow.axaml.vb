@@ -23,6 +23,7 @@ Public Class MainWindow
     Private WithEvents btnBrowseOut As Button
     Private WithEvents btnStart As Button
     Private WithEvents btnCancel As Button
+    Private WithEvents btnPreview As Button
     Private WithEvents btnOpenOut As Button
     Private WithEvents btnDownload As Button
     Private WithEvents btnDismiss As Button
@@ -31,6 +32,7 @@ Public Class MainWindow
     Private WithEvents btnAskNo As Button
     Private WithEvents btnSettings As Button
     Private WithEvents viewSettings As SettingsView
+    Private WithEvents viewPreview As PreviewView
     Private ReadOnly pnlHome As Panel
     Private ReadOnly pnlUpdate As Border
     Private ReadOnly pnlAskUpdate As Border
@@ -48,6 +50,7 @@ Public Class MainWindow
 
     Private ReadOnly _files As New ObservableCollection(Of String)
     Private ReadOnly _settings As AppSettings = AppSettings.Load()
+    Private ReadOnly _converter As Converter   ' 會記住預覽時的調整，所以每次轉換都用同一個
     Private _cancel As CancellationTokenSource   ' 轉換中才有
     Private _closeWhenStopped As Boolean = False
 
@@ -65,12 +68,14 @@ Public Class MainWindow
         btnBrowseOut = Me.FindControl(Of Button)("btnBrowseOut")
         btnStart = Me.FindControl(Of Button)("btnStart")
         btnCancel = Me.FindControl(Of Button)("btnCancel")
+        btnPreview = Me.FindControl(Of Button)("btnPreview")
         btnOpenOut = Me.FindControl(Of Button)("btnOpenOut")
         btnDownload = Me.FindControl(Of Button)("btnDownload")
         btnDismiss = Me.FindControl(Of Button)("btnDismiss")
         btnCheckUpdate = Me.FindControl(Of Button)("btnCheckUpdate")
         btnSettings = Me.FindControl(Of Button)("btnSettings")
         viewSettings = Me.FindControl(Of SettingsView)("viewSettings")
+        viewPreview = Me.FindControl(Of PreviewView)("viewPreview")
         pnlHome = Me.FindControl(Of Panel)("pnlHome")
         pnlUpdate = Me.FindControl(Of Border)("pnlUpdate")
         pnlAskUpdate = Me.FindControl(Of Border)("pnlAskUpdate")
@@ -87,6 +92,10 @@ Public Class MainWindow
         numDpi = Me.FindControl(Of NumericUpDown)("numDpi")
         chkSubFolder = Me.FindControl(Of CheckBox)("chkSubFolder")
         progress = Me.FindControl(Of ProgressBar)("progress")
+
+        _converter = New Converter() With {
+            .Log = Sub(msg) Dispatcher.UIThread.Post(Sub() AppendLog(msg)),
+            .FileCompleted = Sub(n) Dispatcher.UIThread.Post(Sub() progress.Value = n)}
 
         ShowUpdateStatus("")
         viewSettings.PickFolder = AddressOf PickFolderAsync
@@ -116,8 +125,8 @@ Public Class MainWindow
 
     Private Const NarrowWidth As Double = 580       ' 比這個窄時，按鈕改排到清單下方
     Private Const TwoColumnWidth As Double = 440    ' 比這個窄時，按鈕排成兩列
-    Private Const WideContentHeight As Double = 460    ' 內容至少要有的高度，不夠時捲動
-    Private Const NarrowContentHeight As Double = 520
+    Private Const WideContentHeight As Double = 480    ' 內容至少要有的高度，不夠時捲動
+    Private Const NarrowContentHeight As Double = 580
 
     Private Sub scroll_SizeChanged(sender As Object, e As SizeChangedEventArgs) Handles scroll.SizeChanged
         Dim width = e.NewSize.Width
@@ -127,7 +136,7 @@ Public Class MainWindow
 
         ' 清單那一列至少要放得下按鈕，紀錄區至少留幾行
         grdMain.RowDefinitions(1).MinHeight = If(Not narrow, 155, If(width < TwoColumnWidth, 170, 130))
-        grdMain.RowDefinitions(6).MinHeight = 90
+        grdMain.RowDefinitions(7).MinHeight = 90
 
         Dim minHeight = If(narrow, NarrowContentHeight, WideContentHeight)
         grdMain.Height = Math.Max(minHeight, e.NewSize.Height)
@@ -163,9 +172,15 @@ Public Class MainWindow
 
     ' 由視窗處理，不論焦點在哪裡都能按 Esc 返回
     Private Sub MainWindow_KeyDown(sender As Object, e As KeyEventArgs) Handles Me.KeyDown
-        If e.Key <> Key.Escape OrElse Not viewSettings.IsVisible Then Return
+        If e.Key <> Key.Escape Then Return
+        If viewSettings.IsVisible Then
+            viewSettings_Closed()
+        ElseIf viewPreview.IsVisible Then
+            viewPreview_Closed()
+        Else
+            Return
+        End If
         e.Handled = True
-        viewSettings_Closed()
     End Sub
 
     Private Sub viewSettings_Closed() Handles viewSettings.Closed
@@ -353,37 +368,17 @@ Public Class MainWindow
     ' ===== 開始轉換 =====
 
     Private Async Sub btnStart_Click(sender As Object, e As RoutedEventArgs) Handles btnStart.Click
-        If _files.Count = 0 Then
-            Await ShowMessageAsync("請先加入術科 PDF 或 Word 檔案。")
-            Return
-        End If
+        Await ConvertAsync()
+    End Sub
+
+    Private Async Function ConvertAsync() As Task
+        If Not Await HasFilesAsync() Then Return
         If OutputPath = "" Then
             Await BrowseOutputAsync()
             If OutputPath = "" Then Return
         End If
-
-        Dim options As New ConversionOptions() With {
-            .Files = _files.ToList(),
-            .OutputRoot = OutputPath,
-            .Dpi = CInt(If(numDpi.Value, 150D)),
-            .SubFolder = chkSubFolder.IsChecked.GetValueOrDefault()}
-        Dim converter As New Converter() With {
-            .Log = Sub(msg) Dispatcher.UIThread.Post(Sub() AppendLog(msg)),
-            .FileCompleted = Sub(n) Dispatcher.UIThread.Post(Sub() progress.Value = n)}
-
-        txtLog.Text = ""
-        progress.Maximum = options.Files.Count
-        progress.Value = 0
-        Dim result As ConversionResult
-        _cancel = New CancellationTokenSource()
-        SetBusy(True)
-        Try
-            result = Await converter.RunAsync(options, _cancel.Token)
-        Finally
-            _cancel.Dispose()
-            _cancel = Nothing
-            SetBusy(False)
-        End Try
+        Dim options = GetOptions()
+        Dim result = Await RunBusyAsync(Function(token) _converter.RunAsync(options, token))
         If _closeWhenStopped Then
             Close()
         ElseIf result.OutputError <> "" Then
@@ -391,6 +386,65 @@ Public Class MainWindow
         ElseIf Not result.Canceled AndAlso _settings.OpenFolderWhenDone AndAlso Directory.Exists(options.OutputRoot) Then
             Await Launcher.LaunchDirectoryInfoAsync(New DirectoryInfo(options.OutputRoot))
         End If
+    End Function
+
+    Private Async Function HasFilesAsync() As Task(Of Boolean)
+        If _files.Count > 0 Then Return True
+        Await ShowMessageAsync("請先加入術科 PDF 或 Word 檔案。")
+        Return False
+    End Function
+
+    Private Function GetOptions() As ConversionOptions
+        Return New ConversionOptions() With {
+            .Files = _files.ToList(),
+            .OutputRoot = OutputPath,
+            .Dpi = CInt(If(numDpi.Value, 150D)),
+            .SubFolder = chkSubFolder.IsChecked.GetValueOrDefault()}
+    End Function
+
+    ''' <summary>執行轉換或辨識；期間停用其他按鈕，並可以取消</summary>
+    Private Async Function RunBusyAsync(Of T)(work As Func(Of CancellationToken, Task(Of T))) As Task(Of T)
+        txtLog.Text = ""
+        progress.Maximum = _files.Count
+        progress.Value = 0
+        _cancel = New CancellationTokenSource()
+        SetBusy(True)
+        Try
+            Return Await work(_cancel.Token)
+        Finally
+            _cancel.Dispose()
+            _cancel = Nothing
+            SetBusy(False)
+        End Try
+    End Function
+
+    ' ===== 預覽與調整 =====
+
+    Private Async Sub btnPreview_Click(sender As Object, e As RoutedEventArgs) Handles btnPreview.Click
+        If Not Await HasFilesAsync() Then Return
+        Dim options = GetOptions()
+        Dim files = Await RunBusyAsync(Function(token) _converter.PreviewAsync(options, token))
+        If _closeWhenStopped Then
+            Close()
+        ElseIf files IsNot Nothing AndAlso files.Count > 0 Then
+            viewSettings.IsVisible = False
+            pnlHome.IsVisible = False
+            viewPreview.IsVisible = True
+            viewPreview.ShowFiles(files)
+            viewPreview.Focus()
+        End If
+    End Sub
+
+    Private Sub viewPreview_Closed() Handles viewPreview.Closed
+        viewPreview.IsVisible = False
+        viewPreview.Clear()
+        pnlHome.IsVisible = True
+        btnPreview.Focus()
+    End Sub
+
+    Private Async Sub viewPreview_ExportRequested() Handles viewPreview.ExportRequested
+        viewPreview_Closed()
+        Await ConvertAsync()
     End Sub
 
     Private Sub btnCancel_Click(sender As Object, e As RoutedEventArgs) Handles btnCancel.Click
@@ -404,7 +458,7 @@ Public Class MainWindow
     End Sub
 
     Private Async Sub SetBusy(busy As Boolean)
-        For Each c In New Control() {pnlFileButtons, pnlOptions, txtOut, btnBrowseOut, btnStart}
+        For Each c In New Control() {pnlFileButtons, pnlOptions, txtOut, btnBrowseOut, btnStart, btnPreview}
             c.IsEnabled = Not busy
         Next
         Cursor = If(busy, New Cursor(StandardCursorType.AppStarting), Cursor.Default)

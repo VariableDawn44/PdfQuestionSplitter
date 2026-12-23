@@ -22,17 +22,9 @@ Public Class QuestionExtractor
         Public ContentBottom As Integer ' 扣除頁尾頁碼後的內容下緣
     End Class
 
-    ''' <summary>找到的題目標題</summary>
-    Private Class Heading
-        Public Number As Integer
-        Public Title As String
-        Public PageIndex As Integer
-        Public Top As Integer           ' 切割位置（標題上方的空白處）
-    End Class
-
     ''' <summary>找標題的結果</summary>
     Private Class HeadingResult
-        Public ReadOnly Items As New List(Of Heading)
+        Public ReadOnly Items As New List(Of Question)
         Public ReadOnly Warnings As New List(Of String)
         Public ReadOnly Property IsComplete As Boolean
             Get
@@ -75,68 +67,103 @@ Public Class QuestionExtractor
 
     ''' <summary>
     ''' 處理一個 PDF：依題目切割並存成圖片，每輸出一張就加入 outputs。
-    ''' prefix 是輸出檔名的開頭（見 GetPrefix）。
+    ''' prefix 是輸出檔名的開頭（見 GetPrefix）；plan 是使用者調整過的切割方式，Nothing 時由程式辨識。
     ''' </summary>
-    Public Async Function ProcessAsync(pdfPath As String, prefix As String, outDir As String,
+    Public Async Function ProcessAsync(pdf As Byte(), plan As ExamPlan, prefix As String, outDir As String,
                                        outputs As List(Of String), token As CancellationToken) As Task
-        Dim pdf = File.ReadAllBytes(pdfPath)
         Dim pages = LoadPages(pdf, token)
         Try
-            Dim result = Await RecognizeAsync(pages, pdf, token)
+            If plan Is Nothing Then plan = Await CreatePlanAsync(pages, pdf, token)
             Directory.CreateDirectory(outDir)
-            If DumpOcr Then
-                Dim sbDump As New System.Text.StringBuilder()
-                For p = 0 To pages.Count - 1
-                    sbDump.AppendLine($"===== 第 {p + 1} 頁 =====")
-                    For Each ln In pages(p).Lines
-                        sbDump.AppendLine($"[{ln.Left},{ln.Top}] {ln.Text}")
-                    Next
-                Next
-                File.WriteAllText(Path.Combine(outDir, prefix & "_OCR.txt"), sbDump.ToString(), System.Text.Encoding.UTF8)
-            End If
-            Dim heads = result.Items
-            For Each w In result.Warnings
-                Log?.Invoke(w)
-            Next
-
-            If heads.Count = 0 Then
-                Log?.Invoke("  ⚠ 找不到題目標題，改成每一頁輸出一張圖片")
-                For i = 0 To pages.Count - 1
-                    token.ThrowIfCancellationRequested()
-                    Dim f = Path.Combine(outDir, $"{prefix}_第{i + 1}頁.png")
-                    PngFile.Save(pages(i).Image, f, Dpi)
-                    outputs.Add(f)
-                Next
-                Return
-            End If
-
-            For k = 0 To heads.Count - 1
-                token.ThrowIfCancellationRequested()
-                Dim h = heads(k)
-                Dim nextHead = If(k < heads.Count - 1, heads(k + 1), Nothing)
-                Dim segs = GetSegments(pages, h, nextHead)
-                If segs.Count = 0 Then
-                    Log?.Invoke($"  ⚠ 第 {h.Number} 題沒有內容，略過")
-                    Continue For
-                End If
-
-                Dim name = $"{prefix}_Q{h.Number}"
-                If h.Title <> "" Then name &= "_" & h.Title
-                Dim f = Path.Combine(outDir, name & ".png")
-                SaveStitched(pages, segs, f)
-                outputs.Add(f)
-
-                Dim firstPage = segs.First().PageIndex + 1
-                Dim lastPage = segs.Last().PageIndex + 1
-                Dim pageText = If(firstPage = lastPage, $"第 {firstPage} 頁", $"第 {firstPage}～{lastPage} 頁")
-                Log?.Invoke($"  Q{h.Number} {h.Title}（{pageText}）→ {Path.GetFileName(f)}")
-            Next
+            If DumpOcr Then SaveOcrText(pages, Path.Combine(outDir, prefix & "_OCR.txt"))
+            SaveImages(pages, plan, prefix, outDir, outputs, token)
         Finally
-            For Each p In pages
-                p.Image.Dispose()
-            Next
+            DisposeImages(pages)
         End Try
     End Function
+
+    ''' <summary>只辨識題目，不輸出圖片（預覽用）</summary>
+    Public Async Function AnalyzeAsync(pdf As Byte(), token As CancellationToken) As Task(Of ExamPlan)
+        Dim pages = LoadPages(pdf, token)
+        Try
+            Return Await CreatePlanAsync(pages, pdf, token)
+        Finally
+            DisposeImages(pages)
+        End Try
+    End Function
+
+    Private Async Function CreatePlanAsync(pages As List(Of PageData), pdf As Byte(), token As CancellationToken) As Task(Of ExamPlan)
+        Dim result = Await RecognizeAsync(pages, pdf, token)
+        For Each w In result.Warnings
+            Log?.Invoke(w)
+        Next
+        If result.Items.Count = 0 Then Log?.Invoke("  ⚠ 找不到題目標題，改成每一頁輸出一張圖片")
+        Dim info = pages.Select(
+            Function(pd) New PageInfo() With {
+                .Width = pd.Width, .Height = pd.Height, .ContentTop = pd.ContentTop, .ContentBottom = pd.ContentBottom,
+                .InkRows = Enumerable.Range(0, pd.Height).Select(Function(y) HasInk(pd, y)).ToArray()}).ToList()
+        Return New ExamPlan(Dpi, info, result.Items)
+    End Function
+
+    Private Sub SaveImages(pages As List(Of PageData), plan As ExamPlan, prefix As String, outDir As String,
+                           outputs As List(Of String), token As CancellationToken)
+        Dim questions = plan.Questions
+        If questions.Count = 0 Then
+            For i = 0 To pages.Count - 1
+                token.ThrowIfCancellationRequested()
+                Dim f = Path.Combine(outDir, $"{prefix}_第{i + 1}頁.png")
+                PngFile.Save(pages(i).Image, f, Dpi)
+                outputs.Add(f)
+            Next
+            Return
+        End If
+
+        Dim names As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        For k = 0 To questions.Count - 1
+            token.ThrowIfCancellationRequested()
+            Dim q = questions(k)
+            If Not q.Included Then Continue For
+            Dim segs = GetSegments(pages, plan, q, If(k < questions.Count - 1, questions(k + 1), Nothing))
+            If segs.Count = 0 Then
+                Log?.Invoke($"  ⚠ 第 {q.Number} 題沒有內容，略過")
+                Continue For
+            End If
+
+            Dim title = CleanFileName(q.Title)
+            Dim baseName = $"{prefix}_Q{q.Number}" & If(title <> "", "_" & title, "")
+            Dim name = baseName
+            Dim copy = 2
+            While Not names.Add(name)   ' 手動改成相同的題號與名稱時，不要互相覆蓋
+                name = $"{baseName}_{copy}"
+                copy += 1
+            End While
+            Dim f = Path.Combine(outDir, name & ".png")
+            SaveStitched(pages, segs, f)
+            outputs.Add(f)
+
+            Dim firstPage = segs.First().PageIndex + 1
+            Dim lastPage = segs.Last().PageIndex + 1
+            Dim pageText = If(firstPage = lastPage, $"第 {firstPage} 頁", $"第 {firstPage}～{lastPage} 頁")
+            Log?.Invoke($"  Q{q.Number} {title}（{pageText}）→ {Path.GetFileName(f)}")
+        Next
+    End Sub
+
+    Private Shared Sub SaveOcrText(pages As List(Of PageData), file As String)
+        Dim sb As New System.Text.StringBuilder()
+        For p = 0 To pages.Count - 1
+            sb.AppendLine($"===== 第 {p + 1} 頁 =====")
+            For Each ln In pages(p).Lines
+                sb.AppendLine($"[{ln.Left},{ln.Top}] {ln.Text}")
+            Next
+        Next
+        IO.File.WriteAllText(file, sb.ToString(), System.Text.Encoding.UTF8)
+    End Sub
+
+    Private Shared Sub DisposeImages(pages As List(Of PageData))
+        For Each p In pages
+            p.Image.Dispose()
+        Next
+    End Sub
 
     ''' <summary>檔名前綴：檔名開頭是年度（例如 114_術科題目.pdf）就用年度，否則用檔名</summary>
     Public Shared Function GetPrefix(filePath As String) As String
@@ -159,9 +186,7 @@ Public Class QuestionExtractor
             Next
         Catch
             ' 讀到一半失敗時，釋放已經讀進來的頁面圖片
-            For Each p In pages
-                p.Image.Dispose()
-            Next
+            DisposeImages(pages)
             Throw
         End Try
         FindFooterNumbers(pages)
@@ -355,7 +380,7 @@ Public Class QuestionExtractor
                 If n <= last OrElse n > 20 Then Continue For
                 If n > last + 1 Then result.Warnings.Add($"  ⚠ 沒有找到第 {last + 1} 題的標題（可能併入前一題的圖片）")
 
-                Dim h As New Heading()
+                Dim h As New Question()
                 h.Number = n
                 h.Title = CleanTitle(title)
                 h.PageIndex = p
@@ -416,6 +441,10 @@ Public Class QuestionExtractor
         t = t.Replace("嚣", "器").Replace("眗", "的").Replace("旳", "的").Replace("𨍭", "轉").Replace("题", "題")   ' macOS OCR 常見的誤認
         t = t.Replace("幂", "冪").Replace("·", "").Replace("・", "")
         t = t.Trim(" "c, ":"c, "："c, "-"c).TrimStart("."c, "．"c, "、"c).TrimEnd("。"c, "."c)
+        Return CleanFileName(t)
+    End Function
+
+    Private Shared Function CleanFileName(t As String) As String
         For Each ch In InvalidNameChars
             t = t.Replace(ch, "_"c)
         Next
@@ -427,16 +456,17 @@ Public Class QuestionExtractor
     ' ---------------------------------------------------------------
     '  3. 切割範圍並拼接成長圖
     ' ---------------------------------------------------------------
-    Private Function GetSegments(pages As List(Of PageData), h As Heading, nextHead As Heading) As List(Of Segment)
-        Dim endPage = If(nextHead Is Nothing, pages.Count - 1, nextHead.PageIndex)
+    Private Function GetSegments(pages As List(Of PageData), plan As ExamPlan, q As Question, nextQuestion As Question) As List(Of Segment)
+        Dim endPage = If(nextQuestion Is Nothing, pages.Count - 1, nextQuestion.PageIndex)
         Dim segs As New List(Of Segment)
 
-        For p = h.PageIndex To endPage
+        For p = q.PageIndex To endPage
             Dim pd = pages(p)
-            Dim top = If(p = h.PageIndex, Math.Max(pd.ContentTop, h.Top), pd.ContentTop)
-            Dim bottom = pd.ContentBottom
-            If nextHead IsNot Nothing AndAlso p = nextHead.PageIndex Then
-                bottom = Math.Min(bottom, nextHead.Top)
+            Dim top = plan.Pages(p).ContentTop
+            If p = q.PageIndex Then top = Math.Max(top, q.Top)
+            Dim bottom = plan.Pages(p).ContentBottom
+            If nextQuestion IsNot Nothing AndAlso p = nextQuestion.PageIndex Then
+                bottom = Math.Min(bottom, nextQuestion.Top)
             End If
             If bottom - top < 4 Then Continue For
 

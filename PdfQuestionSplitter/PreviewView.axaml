@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:PdfQuestionSplitter"
+             x:Class="PdfQuestionSplitter.PreviewView"
+             Focusable="True">
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" Margin="0,0,0,10" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+      <Button x:Name="btnBack" Content="← 返回" />
+      <ComboBox x:Name="cmbFiles" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="要預覽的檔案" />
+      <Button x:Name="btnExport" Grid.Column="2" Classes="accent" Content="輸出圖片" />
+    </Grid>
+    <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Opacity="0.7" FontSize="13" TextWrapping="Wrap"
+               Text="拖曳切割線可調整每題開始的位置；灰色的部分不會輸出。題目名稱會用在圖片的檔名。" />
+
+    <!-- 視窗太矮時捲動；高度與排列方式由 scrollBody_SizeChanged 決定 -->
+    <ScrollViewer x:Name="scrollBody" AllowAutoHide="False">
+    <Grid x:Name="grdBody">
+      <DockPanel>
+        <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0" ColumnDefinitions="*,*" ColumnSpacing="8">
+          <Button x:Name="btnAdd" Content="新增題目" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  ToolTip.Tip="在目前畫面中央新增一條切割線" />
+          <Button x:Name="btnReset" Grid.Column="1" Content="還原" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  ToolTip.Tip="放棄這個檔案的調整，還原成自動辨識的結果" />
+        </Grid>
+        <TextBlock x:Name="lblNote" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" />
+        <ScrollViewer x:Name="scrollList" AllowAutoHide="False">
+          <StackPanel x:Name="lstQuestions" Spacing="6" Margin="0,0,18,0" />
+        </ScrollViewer>
+      </DockPanel>
+
+      <DockPanel x:Name="pnlPages">
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+          <TextBlock x:Name="lblPages" VerticalAlignment="Center" />
+          <Button x:Name="btnZoomOut" Grid.Column="1" Content="－" AutomationProperties.Name="縮小" />
+          <Button x:Name="btnZoomIn" Grid.Column="2" Content="＋" AutomationProperties.Name="放大" />
+        </Grid>
+        <Border BorderThickness="1" BorderBrush="{DynamicResource TextControlBorderBrush}" Background="#FF8A8A8A">
+          <ScrollViewer x:Name="scrollPages" HorizontalScrollBarVisibility="Auto" AllowAutoHide="False">
+            <local:CutEditor x:Name="editor" HorizontalAlignment="Left" VerticalAlignment="Top" />
+          </ScrollViewer>
+        </Border>
+      </DockPanel>
+    </Grid>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

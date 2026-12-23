@@ -6,7 +6,7 @@ New-Item -ItemType Directory -Force "$Out/pdf" | Out-Null
 $Out = (Resolve-Path $Out).Path
 $folder = Join-Path $Out 'images'
 # 複製多份，才來得及在轉換完之前取消
-$paths = 301..315 | ForEach-Object {
+$paths = 301..330 | ForEach-Object {
     Copy-Item (Join-Path $PSScriptRoot '200_sample.pdf') "$Out/pdf/$_.pdf"
     Join-Path $Out "pdf\$_.pdf"
 }
@@ -17,6 +17,11 @@ function Start-Conversion {
     Wait-For '取消按鈕' { $b = Find $window 'btnCancel'; if ($b -and $b.Current.IsEnabled) { $b } }
 }
 
+# 解析度調高，轉換才會夠久
+$settings = Join-Path $env:APPDATA 'PdfQuestionSplitter/settings.json'
+New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null
+'{"AutoCheckUpdateAsked":true,"Dpi":300}' | Set-Content $settings
+
 $process = Start-Process (Resolve-Path $App).Path -PassThru
 try {
     $window = Get-MainWindow
@@ -26,8 +31,8 @@ try {
     $log = Find $window 'txtLog'
 
     $cancel = Start-Conversion
-    Save-Screen '3_轉換中'
     Press $cancel
+    Save-Screen '3_取消'
     Wait-For '取消完成' { (Value $log).Current.Value -like '*已取消：*' } | Out-Null
     $count = @(Get-ChildItem $folder -Recurse -Filter *.png -ErrorAction Ignore).Count
     if ($count -ge $all) { throw "取消後仍全部輸出（$count 張）" }
@@ -47,9 +52,11 @@ try {
     Write-Host "✔ 轉換中確認取消並關閉（代碼 $($process.ExitCode)）"
 }
 catch {
+    if ($log -and -not $process.HasExited) { Write-Host (Value $log).Current.Value }
     Save-Screen '失敗'
     throw
 }
 finally {
     if (-not $process.HasExited) { $process.Kill() }
+    Remove-Item $settings -ErrorAction Ignore
 }

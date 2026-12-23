@@ -68,10 +68,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./tests/windows-cancel.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-cancel
 
+      - name: 視窗測試（預覽與調整）
+        if: ${{ !cancelled() }}
+        run: ./tests/windows-preview.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-preview
+
       - name: 命令列測試（Word，沒有安裝轉檔程式）
         if: ${{ !cancelled() }}
         run: |
-          app/PdfQuestionSplitter.exe --out result/word-none tests/202_word.docx | Tee-Object -Variable log
+          app/PdfQuestionSplitter.exe --out result/word-none tests/202_word.docx | Out-Null
+          # 經過管線的中文會變成亂碼，所以看紀錄檔
+          $log = Get-Content result/word-none/轉換紀錄.txt -Raw -Encoding utf8
+          Write-Host $log
           if ($LASTEXITCODE -ne 1 -or "$log" -notlike '*需要安裝 Microsoft Word 或 LibreOffice*') { throw '沒有提示要安裝轉檔程式' }
           exit 0
 
