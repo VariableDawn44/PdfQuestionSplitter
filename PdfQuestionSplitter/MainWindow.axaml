@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="PdfQuestionSplitter.MainWindow"
         Title="術科題目轉圖片"
-        Width="780" Height="690" MinWidth="640" MinHeight="570"
+        Width="780" Height="690" MinWidth="400" MinHeight="320"
         FontFamily="Microsoft JhengHei UI, PingFang TC, Noto Sans CJK TC, $Default"
         WindowStartupLocation="CenterScreen">
   <DockPanel Margin="16">
@@ -22,30 +22,37 @@
       <Button x:Name="btnCheckUpdate" Grid.Column="1" Content="檢查更新" />
     </Grid>
 
-    <Grid RowDefinitions="Auto,2*,Auto,Auto,Auto,Auto,3*" ColumnDefinitions="*,Auto"
+    <!-- 視窗太矮時捲動；內容高度與窄視窗的排列方式由 scroll_SizeChanged 決定 -->
+    <ScrollViewer x:Name="scroll" HorizontalScrollBarVisibility="Disabled" AllowAutoHide="False">
+    <Grid x:Name="grdMain" RowDefinitions="Auto,2*,Auto,Auto,Auto,Auto,3*" ColumnDefinitions="*,Auto"
           RowSpacing="10" ColumnSpacing="12">
 
       <TextBlock Grid.ColumnSpan="2" Text="術科 PDF 檔案（可直接把檔案拖曳到清單）：" />
 
-      <ListBox x:Name="lstFiles" Grid.Row="1" SelectionMode="Multiple" DragDrop.AllowDrop="True"
-               BorderThickness="1" BorderBrush="{DynamicResource TextControlBorderBrush}" CornerRadius="4" />
-      <StackPanel x:Name="pnlFileButtons" Grid.Row="1" Grid.Column="1" Spacing="6" Width="130">
+      <DockPanel Grid.Row="1" Grid.ColumnSpan="2" HorizontalSpacing="12" VerticalSpacing="8">
+      <UniformGrid x:Name="pnlFileButtons" DockPanel.Dock="Right" Columns="1" RowSpacing="6" ColumnSpacing="6"
+                   MinWidth="130" VerticalAlignment="Top">
         <Button x:Name="btnAddFiles" Content="加入 PDF…" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
         <Button x:Name="btnAddFolder" Content="加入資料夾…" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-        <Button x:Name="btnRemove" Content="移除選取" Margin="0,8,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+        <Button x:Name="btnRemove" Content="移除選取" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
         <Button x:Name="btnClear" Content="全部清除" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-      </StackPanel>
+      </UniformGrid>
+      <ListBox x:Name="lstFiles" SelectionMode="Multiple" DragDrop.AllowDrop="True"
+               BorderThickness="1" BorderBrush="{DynamicResource TextControlBorderBrush}" CornerRadius="4" />
+      </DockPanel>
 
       <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="輸出資料夾：" />
       <TextBox x:Name="txtOut" Grid.Row="3" />
-      <Button x:Name="btnBrowseOut" Grid.Row="3" Grid.Column="1" Content="選擇資料夾…"
+      <Button x:Name="btnBrowseOut" Grid.Row="3" Grid.Column="1" Content="選擇資料夾…" MinWidth="130"
               HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
 
-      <StackPanel x:Name="pnlOptions" Grid.Row="4" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="12">
-        <TextBlock Text="解析度 (DPI)：" VerticalAlignment="Center" />
-        <NumericUpDown x:Name="numDpi" Minimum="100" Maximum="300" Increment="50" Value="150" FormatString="0" Width="130" />
+      <WrapPanel x:Name="pnlOptions" Grid.Row="4" Grid.ColumnSpan="2" ItemSpacing="12" LineSpacing="6">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <TextBlock Text="解析度 (DPI)：" VerticalAlignment="Center" />
+          <NumericUpDown x:Name="numDpi" Minimum="100" Maximum="300" Increment="50" Value="150" FormatString="0" Width="130" />
+        </StackPanel>
         <CheckBox x:Name="chkSubFolder" IsChecked="True" Content="每個 PDF 各建一個子資料夾（例如 114年）" />
-      </StackPanel>
+      </WrapPanel>
 
       <Grid Grid.Row="5" Grid.ColumnSpan="2" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10">
         <Button x:Name="btnStart" Classes="accent" Content="開始轉換" Width="140" HorizontalContentAlignment="Center" />
@@ -56,5 +63,6 @@
       <TextBox x:Name="txtLog" Grid.Row="6" Grid.ColumnSpan="2" IsReadOnly="True" AcceptsReturn="True"
                TextWrapping="Wrap" VerticalContentAlignment="Top" />
     </Grid>
+    </ScrollViewer>
   </DockPanel>
 </Window>

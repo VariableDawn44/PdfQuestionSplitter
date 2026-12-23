@@ -1,6 +1,8 @@
 # 實際操作視窗：檢查更新 → 加入 PDF（系統檔案對話框）→ 開始轉換
 # -Images 是應輸出的圖片數，0 表示不檢查
-param([string]$App, [string]$Out, [int]$Images = 6, [string]$Pdf = '200_sample.pdf')
+param([string]$App, [string]$Out, [int]$Images = 6, [string]$Pdf = '200_sample.pdf',
+      # 指定時先把視窗縮成這個大小，並檢查按鈕位置與捲動
+      [int]$Width = 0, [int]$Height = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 
@@ -44,6 +46,36 @@ try {
     Start-Sleep 3
     Save-Screen '1_開啟'
     Write-Host "✔ 視窗已開啟：$($version.Current.Name)"
+
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $bounds = $window.Current.BoundingRectangle
+    Write-Host "視窗 $bounds，螢幕可用範圍 $screen"
+    # 視窗外框有看不見的邊界，容許少許誤差
+    if ($bounds.Top -lt $screen.Top - 10 -or $bounds.Bottom -gt $screen.Bottom + 10) { throw '視窗超出螢幕' }
+    Write-Host '✔ 視窗完整顯示在螢幕內'
+
+    if ($Width) {
+        $window.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Resize($Width, $Height)
+        Start-Sleep 1
+        $bounds = $window.Current.BoundingRectangle
+        if ($bounds.Width -gt $Width + 5) { throw "視窗沒有縮小：$bounds" }
+        $list = (Find $window 'lstFiles').Current.BoundingRectangle
+        foreach ($id in 'btnAddFiles', 'btnAddFolder', 'btnRemove', 'btnClear') {
+            $r = (Find $window $id).Current.BoundingRectangle
+            if ($r.Right -gt $bounds.Right -or $r.Top -lt $list.Bottom) { throw "$id 沒有排在清單下方：$r" }
+        }
+        Save-Screen '1_縮小'
+        Write-Host '✔ 縮小後按鈕排在清單下方'
+
+        $scroll = (Find $window 'scroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+        if (-not $scroll.Current.VerticallyScrollable) { throw '視窗太矮時不能捲動' }
+        $scroll.SetScrollPercent(-1, 100)
+        Start-Sleep 1
+        Save-Screen '1_捲動到底'
+        $r = (Find $window 'txtLog').Current.BoundingRectangle
+        if ($r.Bottom -gt $bounds.Bottom) { throw "捲到底仍看不到紀錄區：$r" }
+        Write-Host '✔ 可以捲動到最下面'
+    }
 
     Press (Find $window 'btnCheckUpdate')
     # GitHub 的查詢次數上限由整台機器共用，查不到時只提醒

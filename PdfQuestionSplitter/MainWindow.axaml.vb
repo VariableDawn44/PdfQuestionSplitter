@@ -1,6 +1,7 @@
 Imports System.Collections.ObjectModel
 Imports System.IO
 Imports Avalonia.Controls
+Imports Avalonia.Controls.Primitives
 Imports Avalonia.Input
 Imports Avalonia.Interactivity
 Imports Avalonia.Markup.Xaml
@@ -26,7 +27,9 @@ Public Class MainWindow
     Private ReadOnly pnlUpdate As Border
     Private ReadOnly lblUpdate As TextBlock
     Private ReadOnly lblVersion As TextBlock
-    Private ReadOnly pnlFileButtons As Panel
+    Private WithEvents scroll As ScrollViewer
+    Private ReadOnly grdMain As Grid
+    Private ReadOnly pnlFileButtons As UniformGrid
     Private ReadOnly pnlOptions As Panel
     Private ReadOnly txtOut As TextBox
     Private ReadOnly txtLog As TextBox
@@ -57,7 +60,9 @@ Public Class MainWindow
         pnlUpdate = Me.FindControl(Of Border)("pnlUpdate")
         lblUpdate = Me.FindControl(Of TextBlock)("lblUpdate")
         lblVersion = Me.FindControl(Of TextBlock)("lblVersion")
-        pnlFileButtons = Me.FindControl(Of Panel)("pnlFileButtons")
+        pnlFileButtons = Me.FindControl(Of UniformGrid)("pnlFileButtons")
+        scroll = Me.FindControl(Of ScrollViewer)("scroll")
+        grdMain = Me.FindControl(Of Grid)("grdMain")
         pnlOptions = Me.FindControl(Of Panel)("pnlOptions")
         txtOut = Me.FindControl(Of TextBox)("txtOut")
         txtLog = Me.FindControl(Of TextBox)("txtLog")
@@ -80,10 +85,52 @@ Public Class MainWindow
         End If
     End Sub
 
+    ' ===== 依視窗大小調整版面 =====
+
+    Private Const NarrowWidth As Double = 580       ' 比這個窄時，按鈕改排到清單下方
+    Private Const TwoColumnWidth As Double = 440    ' 比這個窄時，按鈕排成兩列
+    Private Const WideContentHeight As Double = 460    ' 內容至少要有的高度，不夠時捲動
+    Private Const NarrowContentHeight As Double = 520
+
+    Private Sub scroll_SizeChanged(sender As Object, e As SizeChangedEventArgs) Handles scroll.SizeChanged
+        Dim width = e.NewSize.Width
+        Dim narrow = width < NarrowWidth
+        DockPanel.SetDock(pnlFileButtons, If(narrow, Dock.Bottom, Dock.Right))
+        pnlFileButtons.Columns = If(Not narrow, 1, If(width < TwoColumnWidth, 2, 4))
+
+        ' 清單那一列至少要放得下按鈕，紀錄區至少留幾行
+        grdMain.RowDefinitions(1).MinHeight = If(Not narrow, 155, If(width < TwoColumnWidth, 170, 130))
+        grdMain.RowDefinitions(6).MinHeight = 90
+
+        Dim minHeight = If(narrow, NarrowContentHeight, WideContentHeight)
+        grdMain.Height = Math.Max(minHeight, e.NewSize.Height)
+        ' 需要捲動時，右邊留空間給捲軸
+        grdMain.Margin = New Avalonia.Thickness(0, 0, If(e.NewSize.Height < minHeight, 18, 0), 0)
+    End Sub
+
+    ' 螢幕較小（例如筆電放大到 150%）時，縮小視窗讓它完整顯示在螢幕內
+    Private Sub FitToScreen()
+        Dim screen = Screens.ScreenFromWindow(Me)
+        If screen Is Nothing Then Return
+        Dim area = screen.WorkingArea
+        Dim frame = If(FrameSize, ClientSize)
+        Dim maxWidth = area.Width / screen.Scaling - (frame.Width - ClientSize.Width)
+        Dim maxHeight = area.Height / screen.Scaling - (frame.Height - ClientSize.Height)
+        If ClientSize.Width <= maxWidth AndAlso ClientSize.Height <= maxHeight Then Return
+
+        Dim fitted As New Avalonia.Size(Math.Max(MinWidth, Math.Min(ClientSize.Width, maxWidth)),
+                                        Math.Max(MinHeight, Math.Min(ClientSize.Height, maxHeight)))
+        Dim outerWidth = (fitted.Width + frame.Width - ClientSize.Width) * screen.Scaling
+        Width = fitted.Width
+        Height = fitted.Height
+        Position = New Avalonia.PixelPoint(area.X + CInt(Math.Max(0, (area.Width - outerWidth) / 2)), area.Y)
+    End Sub
+
     ' ===== 檢查更新 =====
 
     ' 開啟程式時自動檢查；沒有網路等失敗情況不打擾使用者
     Private Async Sub MainWindow_Opened(sender As Object, e As EventArgs) Handles Me.Opened
+        FitToScreen()
         Await CheckUpdateAsync(manual:=False)
     End Sub
 
