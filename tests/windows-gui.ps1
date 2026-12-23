@@ -1,5 +1,6 @@
 # 實際操作視窗：檢查更新 → 加入 PDF（系統檔案對話框）→ 開始轉換
-param([string]$App, [string]$Out)
+# -Images 是應輸出的圖片數，0 表示不檢查
+param([string]$App, [string]$Out, [int]$Images = 6)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 
@@ -8,7 +9,7 @@ $Scope = [System.Windows.Automation.TreeScope]
 $pdf = Join-Path $PSScriptRoot '200_sample.pdf'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
-$images = Join-Path $Out 'images'
+$folder = Join-Path $Out 'images'
 
 function Wait-For([string]$What, [scriptblock]$Test, [int]$Seconds = 30) {
     $end = (Get-Date).AddSeconds($Seconds)
@@ -53,7 +54,7 @@ try {
 
     # 按下後會等到對話框關閉才返回，所以用另一個執行緒按
     $button = Find $window 'btnAddFiles'
-    $job = Start-ThreadJob { $using:button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    $job = Start-ThreadJob { $b = $using:button; $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
     $dialog = Wait-For '檔案對話框' {
         $A::RootElement.FindAll($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($A::ClassNameProperty, '#32770')) |
             Where-Object { $_.Current.ProcessId -eq $process.Id } | Select-Object -First 1
@@ -70,16 +71,16 @@ try {
     } | Out-Null
     Write-Host '✔ 已用檔案對話框加入 PDF'
 
-    (Value (Find $window 'txtOut')).SetValue($images)
+    (Value (Find $window 'txtOut')).SetValue($folder)
     Press (Find $window 'btnStart')
     $log = Find $window 'txtLog'
     Wait-For '轉換完成' { (Value $log).Current.Value -like '*完成：*' } 120 | Out-Null
     Start-Sleep 1
     Save-Screen '3_轉換完成'
     Write-Host (Value $log).Current.Value
-    $count = @(Get-ChildItem $images -Recurse -Filter *.png).Count
-    if ($count -ne 6) { throw "視窗轉換輸出 $count 張圖片（應為 6）" }
-    Write-Host '✔ 視窗轉換輸出 6 張圖片'
+    $count = @(Get-ChildItem $folder -Recurse -Filter *.png -ErrorAction Ignore).Count
+    if ($Images -and $count -ne $Images) { throw "視窗轉換輸出 $count 張圖片（應為 $Images）" }
+    Write-Host "✔ 視窗轉換輸出 $count 張圖片"
 
     $process.CloseMainWindow() | Out-Null
     if (-not $process.WaitForExit(10000)) { throw '視窗關不掉' }

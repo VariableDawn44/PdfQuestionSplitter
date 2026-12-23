@@ -2,6 +2,7 @@
 param([string]$App, [string]$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+[Console]::OutputEncoding = [Text.Encoding]::UTF8   # 紀錄才不會變成問號
 
 $pdf = Join-Path $PSScriptRoot '200_sample.pdf'
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -11,14 +12,14 @@ $Out = (Resolve-Path $Out).Path
 & (Resolve-Path $App).Path --out $Out --dump $pdf | Out-File (Join-Path $Out 'log.txt')
 if ($LASTEXITCODE -ne 0) { throw "程式結束代碼 $LASTEXITCODE" }
 
-# 高度是 macOS 版的結果；內容被切掉或併入別題時會差很多
+# 已逐張確認內容完整、頁碼已移除時的高度；內容被切掉、併入別題或留下頁碼時會不同
 $expected = @(
-    @{ Title = '巴斯卡三角形';   Height = 1390 }
-    @{ Title = '最短配送路線';   Height = 1597 }
-    @{ Title = '資料封包重組器'; Height = 455 }
-    @{ Title = '霍夫曼編碼';     Height = 1582 }
-    @{ Title = '共享停車位';     Height = 421 }
-    @{ Title = '邊緣偵測';       Height = 1599 }
+    @{ Title = '巴斯卡三角形';   Height = 1302 }
+    @{ Title = '最短配送路線';   Height = 1511 }
+    @{ Title = '資料封包重組器'; Height = 453 }
+    @{ Title = '霍夫曼編碼';     Height = 1040 }
+    @{ Title = '共享停車位';     Height = 420 }
+    @{ Title = '邊緣偵測';       Height = 512 }
 )
 $images = @(Get-ChildItem $Out -Recurse -Filter *.png)
 $failed = $images.Count -ne $expected.Count
@@ -30,9 +31,9 @@ for ($i = 0; $i -lt $expected.Count; $i++) {
     $bitmap = [System.Drawing.Image]::FromFile($file.FullName)
     $height = $bitmap.Height
     $bitmap.Dispose()
-    $ok = [Math]::Abs($height - $want.Height) -le 25
+    $ok = [Math]::Abs($height - $want.Height) -le 10
     if (-not $ok) { $failed = $true }
-    Write-Host "$(if ($ok) { '✔' } else { '✖' }) $($file.Name)：高 $height（macOS $($want.Height)）"
+    Write-Host "$(if ($ok) { '✔' } else { '✖' }) $($file.Name)：高 $height（應為 $($want.Height)）"
     # 題目名稱來自 OCR，可能有錯字，只提醒
     if ($file.Name -notlike "*$($want.Title)*") { Write-Host "::warning::第 $($i + 1) 題的名稱與預期不同：$($file.Name)" }
 }

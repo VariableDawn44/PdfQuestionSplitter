@@ -12,7 +12,7 @@ jobs:
   test:
     name: ${{ matrix.source == 'build' && '從原始碼建置' || '最新的 Release' }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -44,8 +44,12 @@ jobs:
           Expand-Archive download/*.zip expanded
           Move-Item (Get-ChildItem expanded -Directory).FullName app
 
+      # 安裝語言要 10 分鐘以上，先測不需要中文 OCR 的部分
+      - name: 視窗測試（沒有中文 OCR）
+        run: ./tests/windows-gui.ps1 -App app/PdfQuestionSplitter.exe -Out result/gui-no-ocr -Images 0
+
       - name: 安裝中文(繁體，台灣) OCR
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           Add-WindowsCapability -Online -Name 'Language.OCR~~~zh-TW~0.0.1.0'
           $state = (Get-WindowsCapability -Online -Name 'Language.OCR~~~zh-TW~0.0.1.0').State
