@@ -72,7 +72,8 @@ Public Module Program
             RemoveHandler Console.CancelKeyPress, stopHandler
         End Using
         If result.Success Then Return 0
-        If result.Canceled Then Return 1
+        ' macOS 的 .app 裡不能新增檔案，否則簽章會失效；紀錄已顯示在終端機
+        If result.Canceled OrElse OperatingSystem.IsMacOS() Then Return 1
 
         ' 失敗時（例如輸出資料夾無法建立）把紀錄寫到程式旁邊，方便查看
         Try
